@@ -1,0 +1,67 @@
+## ariadne Phaedra AE — 4x4x4, fine-tuned on IEU_3D_CylindricalShearFlowLowRes.
+#
+# Architecture identical to model_ae_phaedra_3d_4x.yaml; weights seeded from
+# the final CEU checkpoint via `finetune_from`.
+
+system_class: PhaedraAE3DSystem
+
+tokenizer_hyperparameters:
+  vae_hyperparameters:
+    input_channels: 1
+    input_d: 64
+    input_h: 64
+    input_w: 64
+    latent_channels: 48
+    encoder_channel_mult: [1, 2]
+    decoder_channel_mult: [1, 2]
+    down_factors: [4]
+    num_res_blocks: 2
+    attn_resolutions: [16]
+    dropout: 0.0
+    double_z: false
+  fsq_hyperparameters:
+    fsq_L: [5, 4, 4, 3, 3, 3, 2, 2]
+    fsq_scale: 10.0
+    codebook_embed_dim: 9
+  ct_hyperparameters:
+    continuous_L: 1024
+    continuous_scale: 0.1
+  conv_hyperparameters:
+    quant_conv_ks: 3
+
+training_hyperparameters:
+  lr: 3.0e-5
+  beta1: 0.5
+  beta2: 0.9
+  beta3: 0.99
+  alpha: 2.0
+  beta3_warmup: 250
+  alpha_warmup: 250
+  weight_decay: 0.01
+  ema: 0.999
+  cosine_t_max: auto                    # derived from len(loader)/accum*epochs
+  cosine_eta_min: 1.0e-7
+  epochs: 2
+  logging_dir:    "/path/to/home/ariadne/AE/Phaedra_IEUShear_4x/logs"
+  checkpoint_dir: "/path/to/home/ariadne/AE/Phaedra_IEUShear_4x/checkpoints"
+  test_dir:       "/path/to/home/ariadne/AE/Phaedra_IEUShear_4x/test"
+  log_every: 250
+  val_every: 500
+  all_processes: false
+  enable_wandb: false
+  experiment_name: "ariadne_IEUShear_4x"
+  fp16: true
+  grad_accum_steps: 8
+  load_from_checkpoint: null
+  finetune_from: "/path/to/home/ariadne/AE/Phaedra_4x/checkpoints/ariadne_4x_19750"
+
+system_config:
+  dataloader_kwargs:
+    num_workers: 4
+    batch_size: 4
+    shuffle: false
+    pin_memory: true
+    drop_last: true
+    persistent_workers: true
+    prefetch_factor: 2
+    timeout: 0

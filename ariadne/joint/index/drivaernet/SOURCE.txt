@@ -1,0 +1,10 @@
+Official DrivAerNet++ train/val/test design-id lists.
+Downloaded 2026-09-29 from https://raw.githubusercontent.com/Mohamedelrefaie/DrivAerNet/main/train_val_test_splits/{train,val,test}_design_ids.txt
+Last commit touching train_val_test_splits: e5d95e7f48 (2025-01-02, "Add files via upload").
+Sizes: train 5819, val 1148, test 1154 ids (no overlaps). md5:
+  820d0536968b5e448b1037bb1f1f7ef4  train_design_ids.txt
+  b4cc5db5e9c78ad02a729a738ca40260  val_design_ids.txt
+  4ed9d48677bb0c46d7c3c6089f7839ba  test_design_ids.txt
+Against synthetic/external/DrivAerNet++ (8127 files): 4 train ids have no file; 10 files (F_D_WM_WW_*) are in no list (unused).
+graphnpde/drivaernet/order_use.txt (the 40k-point copy's order) is exactly train + val + test concatenated in this order,
+so the 40k copy follows the same official split.

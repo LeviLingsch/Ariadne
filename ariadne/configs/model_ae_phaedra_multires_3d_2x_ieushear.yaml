@@ -1,0 +1,84 @@
+## Multi-resolution Phaedra AE — 2x fine (32^3) + coarse (8^3), IEU Shear.
+#
+# The fine tokenizer is FROZEN (loaded from the IEU-Shear 2x checkpoint via
+# finetune_from + finetune_strict:false). Only the coarse branch trains: it
+# autoencodes the 32^3 amplitude latent down to 8^3 morph+amp tokens and back.
+#
+#   fine bottleneck  : 64 -> 32   (down_factors [2])
+#   coarse bottleneck: 32 -> 8    (coarse_down_factors [2, 2])
+#
+# Coarse tokens share the fine level's FSQ vocabulary (morph 8640-way,
+# amp 1024-way), so a downstream low-res -> high-res token experiment maps
+# 8^3 tokens onto 32^3 tokens in the same code space.
+
+system_class: PhaedraMultiRes3DSystem
+
+tokenizer_hyperparameters:
+  vae_hyperparameters:
+    input_channels: 1
+    input_d: 64
+    input_h: 64
+    input_w: 64
+    latent_channels: 48
+    encoder_channel_mult: [1, 2]
+    decoder_channel_mult: [1, 2]
+    down_factors: [2]
+    num_res_blocks: 2
+    attn_resolutions: []
+    dropout: 0.0
+    double_z: false
+  fsq_hyperparameters:
+    fsq_L: [5, 4, 4, 3, 3, 3, 2, 2]
+    fsq_scale: 10.0
+    codebook_embed_dim: 9
+  ct_hyperparameters:
+    continuous_L: 1024
+    continuous_scale: 0.1
+  conv_hyperparameters:
+    quant_conv_ks: 3
+  coarse_hyperparameters:
+    coarse_latent_channels: 48
+    coarse_channel_mult: [1, 2, 2]     # 3 levels -> 2 downsamples
+    coarse_down_factors: [2, 2]        # 32 -> 16 -> 8
+    coarse_num_res_blocks: 2
+    coarse_attn_resolutions: []        # mid-attention (at 8^3) always present
+    coarse_dropout: 0.0
+    coarse_quant_conv_ks: 3
+
+training_hyperparameters:
+  lr: 1.0e-4                           # coarse branch trains from scratch (not a fine-tune of it)
+  beta1: 0.5
+  beta2: 0.9
+  beta3: 0.99
+  alpha: 2.0
+  beta3_warmup: 250
+  alpha_warmup: 250
+  weight_decay: 0.01
+  ema: 0.999
+  cosine_t_max: auto                    # derived from len(loader)/accum*epochs
+  cosine_eta_min: 1.0e-7
+  epochs: 2
+  logging_dir:    "/path/to/home/ariadne/AE/Phaedra_MultiRes_2x_IEUShear/logs"
+  checkpoint_dir: "/path/to/home/ariadne/AE/Phaedra_MultiRes_2x_IEUShear/checkpoints"
+  test_dir:       "/path/to/home/ariadne/AE/Phaedra_MultiRes_2x_IEUShear/test"
+  log_every: 250
+  val_every: 500
+  all_processes: false
+  enable_wandb: false
+  experiment_name: "ariadne_MultiRes_2x_IEUShear"
+  fp16: true
+  grad_accum_steps: 8
+  load_from_checkpoint: null
+  finetune_from: "/path/to/home/ariadne/AE/Phaedra_IEUShear_2x/checkpoints/ariadne_IEUShear_2x_79750"
+  finetune_strict: false               # checkpoint has only the fine tokenizer; coarse stays fresh
+
+system_config:
+  dataloader_kwargs:
+    num_workers: 4
+    batch_size: 2
+    shuffle: false
+    pin_memory: true
+    drop_last: true
+    persistent_workers: true
+    prefetch_factor: 2
+    timeout: 0

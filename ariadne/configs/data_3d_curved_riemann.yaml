@@ -1,0 +1,41 @@
+## Data config for CEU_3D_CurvedRiemann.
+#
+# Single .nc file; per-field samples (each field is treated as its own
+# single-channel sample so the tokenizer is field-agnostic).
+#
+# `means` / `stds` are left null on first run so the dataloader bootstraps
+# them from a random sample. Once printed, you can paste them back here for
+# deterministic re-runs.
+
+path: "/path/to/raw_data/synthetic/CEU_3D_CurvedRiemann.nc"
+fields: ["rho", "mx", "my", "mz", "E"]
+
+# Disjoint member splits (5000 total)
+val_frac: 0.04   # 200 members
+test_frac: 0.04  # 200 members
+
+# Cap dataset sizes for tractable training time. With 4600 train members × 21
+# times × 5 fields = 483 000 total raw samples — we subsample to a manageable
+# pool. Set to null to use everything.
+max_train_samples: 40000
+max_val_samples: 1000
+max_test_samples: 2000
+
+# Stats estimation (only used if means / stds below are null)
+stats_n_samples: 24
+seed: 0
+
+# Per-field statistics estimated from 24 random training members on the first
+# run. Paste from the log output of an earlier run for deterministic reuse.
+means:
+  rho:  1.2565861930026092
+  mx:  -0.011115941885819715
+  my:   0.0005204680716564073
+  mz:  -0.006998979301552268
+  E:    3.309195958766736
+stds:
+  rho:  0.21886154426927956
+  mx:   0.28367344776950143
+  my:   0.27804295198957024
+  mz:   0.2868741195429154
+  E:    0.6104555261966524

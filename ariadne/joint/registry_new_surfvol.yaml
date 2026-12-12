@@ -1,0 +1,1035 @@
+# Dataset registry of the joint any-geometry Phaedra tokenizer (phaedra-joint-v1).
+# Loaded by ariadne/joint/registry.py (load_registry); `python -m ariadne.joint.run budget` prints the table.
+#
+# Every dataset entry is merged over `defaults`. Keys:
+#   type        grid2d | grid3d | mesh2d | surface3d | volume3d
+#   role        train | heldout        (heldout: splits test + calib only; stats from calib)
+#   kind        grid | points
+#   reader      converter family: grid_nc | vtkhdf | h5_schema | vtu  (module ariadne/joint/converters/<reader>.py,
+#               class Converter; `converter: "module:Class"` overrides)
+#   source      raw path (READ-ONLY, never modify), files: glob inside a directory source
+#   fields      shard field names (= source variable names unless field_map {shard_name: source_name/path})
+#   static_fields  grid only: time-independent fields, stored once per member
+#   split       rule + parameters, resolved by registry.resolve_split (see there); ids are source member indices
+#               unless the rule says otherwise
+#   subsample   per split: members (all | {n, seed} | {stride, start} | {first}) and times
+#               (all | {start, stride, stop} | [list]); applied AFTER the split; test / calib members are never
+#               subsampled for datasets with an existing baseline split
+#   geometry    points only: fixed (one shared geometry, many phases) | per_sample | per_step | per_frame
+#   patch       overrides of defaults.patch (n_max list, base_div = number or {n_max: base_div}, max_depth, knn,
+#               phases). Small base_div (8) makes leaves density-driven at every n_max; a large one caps leaf size
+#   stats       norm: standard | robust | clipped | reference (per_field overrides); reference: {field: [mean, std]}
+#               std_eps added to the scale (1e-6 reproduces the ariadne grid configs)
+#   valid_rules [{times: [...], fields: [...] | all}] -> (item, field) marked invalid (no loss, no metric, no stats);
+#               exactly constant (item, field) pairs are marked invalid automatically
+#   special     dataset-specific handling the converter MUST implement
+#   budget_gb   expected shard size per split (finalize warns above 1.25x); train is float16, others float32
+#   jobs        array-job shape for scripts/joint/submit_dataset.sh
+#   verify      facts nobody has checked yet: the converter checks them first and records the answer in
+#               `notes` of its part manifest (writer extra) -- and stops if one contradicts this entry
+
+version: 1
+
+defaults:
+  shard_gb: 2.0
+  encoding: {train: f16_affine, val: f32, test: f32, calib: f32}
+  patch: {n_max: [16, 32, 64], base_div: 8, max_depth: 12, knn: 12, n_phases_local: 1, n_phases_shared: 8}
+  stats: {norm: standard, reservoir: 262144, std_eps: 0.0}
+  periodic: null
+  valid_rules: []
+  special: {}
+  verify: []
+  jobs: {queue: gpu2080, throttle: 4, n_tasks: 1, cpus: 4, mem_gb: 24, time: "04:00:00", tmp_gb: 20,
+         copy_source: false}
+
+# Node-local staging budget (measured 29 Sep 2026 on node-0, rtx_4090 node: /scratch NVMe 1.8 TB, 108 GB used,
+# 2.0 GB/s write, 3.9 GB/s read, Lustre->local copy ~1.1-2 GB/s; TmpDisk 1,797,000 MB on node-0, 1,707,000 on node-0;
+# --tmp is NOT consumable on our cluster -- it only selects nodes with that much disk -- so other jobs share the disk).
+budget:
+  train_stage_gb: 300        # hard cap: train + val of every role=train dataset (what a training job stages)
+  eval_stage_gb: 100         # hard cap: test + calib of every dataset (what an evaluation job stages)
+  scratch_total_gb: 450      # everything under joint_cache (scratch: 1.42 of 2.5 TB used on 29 Sep)
+  request_tmp_gb: {train: 400, eval: 150}
+  node_tmp_gb: 1700
+
+groups:
+  grid2d: [riemann2d, ieu2d_gauss, awa2d_layer, ot2_mhd2d, alc2d_sin]
+  grid3d: [shear3d, tg3d, curvedriemann3d, ewa3d_seismic, well_mhd64]
+  mesh2d: [cone2d, naca2412, seq2d_squarecloud, awa2d_csin, hea2d_lsin]
+  surface3d: [nasa_crm, drivaernet, superwing, shift_crash, shift_pump, emmi_wing_surf, hiliftaeroml_surf, drivaerml_surf]
+  volume3d: [team7_cc, team13_cc, waverider, team24, emmi_wing_vol, hiliftaeroml_vol, superwing_vol, drivaerml_vol]
+  # added 16 Oct 2026 (public + published surface / volume sets; registry_new_surfvol.yaml)
+  public_surfvol: [emmi_wing_surf, emmi_wing_vol, hiliftaeroml_surf, hiliftaeroml_vol, superwing_vol, drivaerml_surf,
+                   drivaerml_vol]
+
+datasets:
+  # ════════════════════════════════ 2D grids (4x4 blocks, 1,024 tokens / field at 128^2) ════════════════════════
+  riemann2d:
+    type: grid2d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/CEU_2D_RiemannCurvedLowRes.nc
+    fields: [rho, u, v, p]                 # E is derived: skipped
+    dim: 2
+    grid_shape: [128, 128]
+    n_members: 10000
+    n_times: 21
+    split: {rule: ranges, train: [0, 9640], val: [9640, 9760], test: [9760, 10000],
+            reference: "pointcloud_patches.RIEMANN_MEMBER_RANGES (native 2D Phaedra split; a random split leaks 222/240)"}
+    subsample:
+      train: {members: {n: 3000, seed: 0}, times: all}
+      val: {members: all, times: {start: 0, stride: 2}}
+      test: {members: all, times: all}
+    stats:
+      norm: reference
+      reference: {rho: [0.548238, 0.322666], u: [0.00042, 0.275455], v: [0.0026327, 0.275455], p: [0.552022, 0.169886]}
+    periodic: [true, true]                 # verified 29 Sep (grid_nc): wrap ratio |f0-f[-1]| / mean|df| = 0.5-1.1
+                                           # on 12 members x t 0/10/20 (non-periodic sets: 3-20); tokenizers never wrap
+    budget_gb: {train: 8.1, val: 0.35, test: 1.35}
+    jobs: {n_tasks: 4}
+
+  ieu2d_gauss:
+    type: grid2d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/IEU_2D_Gauss.nc
+    fields: [u, v]                         # rho = passive tracer: skipped
+    dim: 2
+    grid_shape: [128, 128]
+    n_members: 20000
+    n_times: 21
+    split: {rule: ranges, train: [0, 19640], val: [19640, 19760], test: [19760, 20000],
+            reference: "token_data/Phaedra_tokens/IEU2D_GaussTokens.nc split_*_range attrs"}
+    subsample:
+      train: {members: {n: 3000, seed: 0}, times: all}
+      val: {members: all, times: {start: 0, stride: 2}}
+      test: {members: all, times: all}
+    stats:
+      norm: reference
+      reference: {u: [0.0, 0.61475], v: [0.0, 0.607624]}     # ICML_rebuttal_2026/configs/ieu_gauss_lowres_tokens.yaml
+    periodic: [true, true]
+    budget_gb: {train: 4.1, val: 0.17, test: 0.66}
+    jobs: {n_tasks: 2}
+
+  awa2d_layer:
+    type: grid2d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/AWA_2D_Layer.nc
+    fields: [u]
+    static_fields: [c]                     # c(member, x, y): wave speed, stored once per member
+    dim: 2
+    grid_shape: [128, 128]
+    n_members: 10512
+    n_times: 21
+    split: {rule: ranges, train: [0, 10152], val: [10152, 10272], test: [10272, 10512],
+            reference: "token_data/Phaedra_tokens_v2/prep/AWA_2D_Layer.json"}
+    subsample:
+      train: {members: {n: 3000, seed: 0}, times: all}
+      val: {members: all, times: {start: 0, stride: 2}}
+      test: {members: all, times: all}
+    stats:
+      norm: reference
+      reference: {u: [0.033208890519197114, 0.10259112070234681], c: [3504.525743484527, 644.4966035408821]}
+    periodic: [false, false]               # verified 29 Sep (grid_nc): wrap ratio 3.4-5 at t >= 10
+    budget_gb: {train: 2.2, val: 0.1, test: 0.35}
+    jobs: {n_tasks: 1}
+
+  ot2_mhd2d:
+    type: grid2d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/CEU-MAX_2D_OrszagTang2Uncertainties.nc
+    fields: [rho, p, u, v, bx, by]
+    dim: 2
+    grid_shape: [128, 128]
+    n_members: 1024
+    n_times: 100
+    split: {rule: ranges, train: [0, 664], val: [664, 784], test: [784, 1024],
+            reference: "token_data/Phaedra_tokens_v2/prep/CEU-MAX_2D_OrszagTang2Uncertainties.json"}
+    subsample:
+      train: {members: all, times: {start: 0, stride: 3}}      # 34 frames
+      val: {members: all, times: {start: 0, stride: 10}}
+      test: {members: all, times: {start: 0, stride: 5}}       # 20 frames
+    valid_rules: [{times: [0], fields: [rho, p]}]             # constant at t=0 (FLOORS.md "const")
+    stats:
+      norm: reference
+      reference: {rho: [2.779393060493911, 0.9181779765370744], p: [2.8297372639879685, 1.6733464029978817],
+                  u: [-0.00032405874632046073, 0.5758808311641145], v: [0.0001817169200662257, 0.6078681301831919],
+                  bx: [-4.118029008196168e-05, 0.8246653797491706], by: [9.121862743221414e-05, 0.7597387254414576]}
+    periodic: [true, true]                 # verified 29 Sep (grid_nc): IC bx = -sin(pi x) on [0, 2) with cell centres,
+                                           # wrap ratio 1.0-2.9 at t 50/99 (non-periodic sets 5-20)
+    verify: ["periodic boundaries (Orszag-Tang is periodic by construction; check field wrap continuity)"]
+    budget_gb: {train: 4.4, val: 0.5, test: 1.9}
+    jobs: {n_tasks: 3}
+
+  alc2d_sin:
+    type: grid2d
+    role: heldout
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/ALC_2D_Sin.nc
+    fields: [u]                            # float64 in the source -> float32
+    dim: 2
+    grid_shape: [128, 128]
+    n_members: 15000
+    n_times: 20
+    split: {rule: ranges, test: [14760, 15000], calib: {n: 64, seed: 0, from: [0, 14640]},
+            reference: "token_data/Phaedra_tokens_v2/prep/ALC_2D_Sin.json (test = v2 test members)"}
+    subsample:
+      test: {members: all, times: all}
+      calib: {members: all, times: {start: 0, stride: 5}}
+    stats: {norm: standard}                # from calib (disjoint from the evaluated members)
+    periodic: [false, false]               # verified 29 Sep (grid_nc): wrap ratio 4.5 (t0) -> 17-20 (t19)
+    budget_gb: {test: 0.32, calib: 0.02}
+    jobs: {n_tasks: 1}
+
+  # ════════════════════════════════ 3D grids (2^3 blocks, 32,768 tokens / field at 64^3) ════════════════════════
+  shear3d:
+    type: grid3d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/IEU_3D_CylindricalShearFlowLowRes.nc
+    fields: [u, v, w]
+    dim: 3
+    grid_shape: [64, 64, 64]
+    n_members: 10000
+    n_times: 5
+    split: {rule: random_perm, seed: 0, val_frac: 0.04, test_frac: 0.04,
+            reference: "configs/data_3d_ieu_shear.yaml via dataloader._split_members (test = perm[:400], val = perm[400:800])"}
+    subsample:
+      train: {members: {n: 2000, seed: 0}, times: all}
+      val: {members: {n: 64, seed: 0}, times: all}
+      test: {members: all, times: all}
+    stats:
+      norm: reference
+      std_eps: 1.0e-6                      # (x - mean) / (std + 1e-6) as Grid3DData / real_patches
+      reference: {u: [7.670851731589323e-10, 0.6672451128416543], v: [-3.828191084444266e-11, 0.20909405054872518],
+                  w: [5.0203252904661155e-11, 0.20047319997480498]}
+    periodic: [true, true, true]
+    budget_gb: {train: 15.8, val: 1.0, test: 6.3}
+    jobs: {n_tasks: 8}
+
+  tg3d:
+    type: grid3d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/IEU_3D_TaylorGreenN32T50.nc
+    fields: [u, v, w]
+    dim: 3
+    grid_shape: [32, 32, 32]               # 2^3 blocks -> 4,096 tokens / field (matches conv tg16)
+    n_members: 10000
+    n_times: 51
+    split: {rule: contiguous_train, n_train: 9640,
+            reference: "configs/data_3d_taylorgreen.yaml (_split_members_contiguous: 9640 / 180 / 180)"}
+    subsample:
+      train: {members: {n: 3000, seed: 0}, times: {start: 0, stride: 5}}    # 11 frames 0..50
+      val: {members: {n: 64, seed: 0}, times: {start: 0, stride: 5}}
+      test: {members: all, times: all}
+    valid_rules: [{times: [0], fields: [w]}]                 # w ~ 0 at t=0: excluded from rel-L2
+    stats:
+      norm: reference
+      std_eps: 1.0e-6
+      reference: {u: [-5.258150973685332e-13, 0.28650490031845544], v: [-4.039024946748612e-12, 0.28142169756105095],
+                  w: [-2.9991627670949983e-12, 0.2015093587069609]}
+    periodic: [true, true, true]           # verified 29 Sep (grid_nc): wrap consistent (sharpest gradients on z=0)
+    budget_gb: {train: 6.5, val: 0.3, test: 3.6}
+    jobs: {n_tasks: 4}
+
+  curvedriemann3d:
+    type: grid3d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/CEU_3D_CurvedRiemann.nc
+    fields: [rho, mx, my, mz, E]           # conserved variables
+    dim: 3
+    grid_shape: [64, 64, 64]
+    n_members: 5000
+    n_times: 21
+    split: {rule: random_perm, seed: 0, val_frac: 0.04, test_frac: 0.04,
+            reference: "configs/data_3d_curved_riemann.yaml via _split_members (200 / 200)"}
+    subsample:
+      train: {members: {n: 1200, seed: 0}, times: {start: 0, stride: 3}}   # 7 frames 0..18
+      val: {members: {n: 32, seed: 0}, times: {start: 0, stride: 6}}
+      test: {members: all, times: {start: 0, stride: 4}}                   # 6 frames 0..20
+    stats:
+      norm: reference
+      std_eps: 1.0e-6
+      reference: {rho: [1.2565861930026092, 0.21886154426927956], mx: [-0.011115941885819715, 0.28367344776950143],
+                  my: [0.0005204680716564073, 0.27804295198957024], mz: [-0.006998979301552268, 0.2868741195429154],
+                  E: [3.309195958766736, 0.6104555261966524]}
+    budget_gb: {train: 22.0, val: 0.7, test: 6.3}
+    jobs: {n_tasks: 10}
+
+  ewa3d_seismic:
+    type: grid3d
+    role: train
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/EWA_3D_seismic_random_source.nc   # NOT the tmp_share zips
+    fields: [velocity_E, velocity_N, velocity_Z]
+    static_fields: [lambda, mu, density]   # (member, x, y, z)
+    dim: 3
+    grid_shape: [64, 64, 64]
+    n_members: 5000
+    n_times: 80
+    split: {rule: last_n, val: 120, test: 240}              # new split: train 0:4640, val 4640:4760, test 4760:5000
+    subsample:
+      train: {members: {n: 1000, seed: 0}, times: {start: 9, stride: 10}}  # 8 frames 9..79
+      val: {members: {n: 32, seed: 0}, times: {start: 9, stride: 10}}
+      test: {members: all, times: {start: 9, stride: 10}}
+    special:
+      drop_all_zero_frames: true           # before the wave arrives every velocity is 0: skip the frame
+    stats: {norm: standard,                # static lambda / mu / density: std ~ IQR std (not heavy-tailed)
+            per_field: {velocity_E: clipped, velocity_N: clipped, velocity_Z: clipped}}
+    # verified 29 Sep (grid_nc): NO frame in 0..79 is all-zero (t=0 holds a ~1e-5 residual, the wave is
+    # present from t=1), so drop_all_zero_frames drops nothing; velocities are heavy-tailed (per-item
+    # kurtosis 30-240, member rms 0.004-0.56, IQR std ~8x below std) -> q0.001-0.999 clipped std
+    verify: ["frames before wave arrival are all-zero (which t?) -- adjust times.start if 9..79 contains them",
+             "velocity fields heavy-tailed near the source? compare std vs clipped std in the manifest"]
+    budget_gb: {train: 14.2, val: 0.9, test: 6.8}      # incl. static lambda/mu/density per member
+    jobs: {n_tasks: 8, mem_gb: 32}
+
+  well_mhd64:
+    type: grid3d
+    role: heldout
+    kind: grid
+    reader: grid_nc
+    source: /path/to/raw_data/synthetic/external/the_well/MHD_64_3D.nc
+    fields: [density, magnetic_field_x, magnetic_field_y, magnetic_field_z, velocity_x, velocity_y, velocity_z]
+    dim: 3
+    grid_shape: [64, 64, 64]
+    n_members: 97
+    n_times: 100
+    split: {rule: well_split, test: [test], calib: {n: 8, seed: 0, from_codes: [train]},
+            note: "The Well's own split variable split(member) int8; decode the code->name mapping from its attrs"}
+    subsample:
+      test: {members: all, times: {start: 0, stride: 10}}
+      calib: {members: all, times: {start: 5, stride: 10}}
+    stats: {norm: standard, per_field: {density: clipped}}   # density heavy-tailed AND negative in supersonic runs
+    # (Ms >= 1.5; Ms = 7: ~4% of voxels, min -7.3, max 65; a property of The Well's 64^3 file, bit-exact in the
+    # shards): std 0.76 vs clipped 0.69 vs IQR 0.37 on calib -> clipped. Never log-transform this density.
+    periodic: [true, true, true]           # verified 29 Sep (grid_nc): wrap ratio 0.8-1.3, every field and axis
+    # verified: split convention attr '0=train, 1=valid, 2=test' (77/10/10); dims (member, time, x, y, z)
+    verify: ["split variable code mapping (0/1/2 = train/valid/test?)", "periodicity", "axis order (member,time,x,y,z)"]
+    budget_gb: {test: 0.8, calib: 0.6}
+    jobs: {n_tasks: 1}
+
+  # ════════════════════════════════ 2D meshes (quadtree, n_max 16/32/64) ════════════════════════════════════════
+  cone2d:
+    type: mesh2d
+    role: train
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/unstruct_data/bluff_unsteady/CEU_2D_Cone.vtkhdf
+    fields: [p, rho, v1, v2]
+    dim: 2
+    split: {rule: ranges, unit: sample, train: [0, 100], val: [100, 116], test: [116, 132],
+            reference: "pointcloud_patches.ConeSource (n_train 100, n_val 16): assert identical samples"}
+    subsample:                              # times = step within the sample (SampleOffsets); step 0 never used
+      train: {members: all, times: {start: 2, stride: 2}}   # 20 steps / sample (fewer for short samples 56, 84)
+      val: {members: all, times: {start: 5, stride: 5}}
+      test: {members: all, times: {start: 1, stride: 1}}   # every step >= 1 (as ConeSource)
+    geometry: per_step                     # the mesh re-adapts every step
+    patch: {base_div: {16: 80, 32: 10, 64: 10}}   # n16: RECOMMENDED['cone'] (PatchTok_cone); n32/64: the sweep's 10
+    special:
+      dedup: {tol: 1.0e-6}                 # ConeSource._dedup: merge ~35% duplicated DG nodes, average values
+      skip_steps: [0]                      # uniform freestream
+      never_visititems: true               # H5Ovisit crawls 1.36M chunks per array
+    stats: {norm: standard}
+    budget_gb: {train: 18.5, val: 1.5, test: 7.6}      # measured 55.8 B/pt (f16 train) incl. cache
+    jobs: {n_tasks: 6, mem_gb: 32, tmp_gb: 150, copy_source: true, time: "06:00:00"}
+
+  naca2412:
+    type: mesh2d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/CEU_2D_NACA2412
+    files: "naca2412_*.h5"                 # naca2412_<perturb 001-500>_<mach*100 030-300>_<aoa*100 0050-1500>.h5
+                                           # (verified 29 Sep: 409,104 files, 28 Mach x 30 AoA, perturb ids 1-BASED;
+                                           # list cached in ariadne/joint/index/naca2412/filelist.json.gz)
+    fields: [density, momentum_x, momentum_y, pressure]      # volume group; the other 4 fields are derived
+    field_map: {density: volume/density, momentum_x: volume/momentum_x, momentum_y: volume/momentum_y,
+                pressure: volume/pressure}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y]   # geometry/volume_points_z checked == 0
+    dim: 2
+    split: {rule: value_ranges, key: perturb, train: [1, 461], val: [461, 481], test: [481, 501],
+            note: "perturb ids are 1..500 (not 0-based): 460 / 20 / 20 shapes as planned"}
+    subsample:                             # conditions = (mach, aoa) pairs present for the shape
+      train: {members: all, conditions: {n_per_member: 12, seed: 0}}
+      val: {members: all, conditions: {n_per_member: 6, seed: 0}}
+      test: {members: all, conditions: {lattice: {mach_stride: 4, aoa_stride: 5}}}   # fixed grid over sorted values
+    geometry: per_sample
+    stats: {norm: standard}
+    special:
+      points: "volume vertices only (x, y of volume/); the 439 surface points are not added"
+      file_list_cache: ariadne/joint/index/naca2412/filelist.json.gz   # in the code tree (survives scratch purges)
+      mesh: "re-meshed per case (4 conditions of one shape: 4 distinct meshes, 27.6k-53.2k vertices) -> per_sample"
+    verify: ["filename fields -> naca2412_<perturb 1..500>_<mach*100>_<aoa*100>: 28 Mach (0.3..3.0) x 30 AoA
+              (0.5..15.0); 409,104 files; Mach 1.1 only 31% present",
+             "volume/ coordinate dataset names -> geometry/volume_points_{x,y,z} (z == 0, checked per file)",
+             "no duplicated vertices -> none in 20 checked cases (every case counted in the part notes)"]
+    budget_gb: {train: 10.7, val: 0.3, test: 1.9}
+    jobs: {n_tasks: 4}
+
+  seq2d_squarecloud:
+    type: mesh2d
+    role: train
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/synthetic/SEQ_2D_squarecloud-hyp00.vtkhdf
+    fields: [u_x, u_y, s_xx, s_xy, s_yy]   # skip e_* (strain), sdf, sdfgrad_*
+    dim: 2
+    n_members: 8448
+    # LEAKAGE FIX (29 Sep): the file holds 288 exact duplicate samples (identical points AND fields, 284 groups);
+    # 26 train ids are copies of val/test samples. `exclude` drops every train copy of a val/test sample and all
+    # but the smallest id of train-only groups (286 ids, all < 8088), so val 8088:8208 / test 8208:8448 are
+    # unchanged. Test keeps 2 internal duplicate pairs (8318=8384, 8336=8357). scripts/joint probe: seqdup.json
+    split: {rule: last_n, val: 120, test: 240,              # train 0:8088 minus exclude, val 8088:8208, test 8208:8448
+            exclude: [187, 408, 518, 530, 572, 685, 743, 748, 874, 958, 1053, 1066, 1071, 1109, 1134, 1162,
+                      1199, 1252, 1331, 1491, 1537, 1634, 1672, 1760, 1806, 1822, 1968, 1999, 2018, 2059,
+                      2104, 2304, 2351, 2523, 2531, 2567, 2571, 2581, 2613, 2621, 2676, 2704, 2732, 2744,
+                      2776, 2805, 2885, 2920, 3017, 3033, 3262, 3264, 3294, 3315, 3366, 3381, 3425, 3443,
+                      3508, 3518, 3530, 3580, 3589, 3609, 3615, 3677, 3681, 3684, 3691, 3741, 3744, 3747,
+                      3767, 3770, 3779, 3817, 3856, 3882, 3922, 3945, 3960, 4017, 4039, 4040, 4089, 4183,
+                      4208, 4215, 4248, 4293, 4393, 4404, 4406, 4421, 4431, 4456, 4459, 4472, 4482, 4496,
+                      4502, 4530, 4569, 4586, 4594, 4597, 4616, 4632, 4637, 4639, 4704, 4743, 4766, 4806,
+                      4817, 4841, 4848, 4856, 4872, 4874, 4886, 4942, 4974, 4978, 5025, 5072, 5080, 5124,
+                      5150, 5303, 5315, 5329, 5365, 5385, 5390, 5420, 5455, 5463, 5494, 5512, 5551, 5571,
+                      5577, 5582, 5597, 5599, 5634, 5637, 5650, 5698, 5704, 5750, 5773, 5801, 5818, 5869,
+                      5895, 5904, 5965, 5992, 6004, 6019, 6021, 6046, 6054, 6057, 6058, 6073, 6092, 6097,
+                      6115, 6131, 6155, 6162, 6231, 6241, 6254, 6267, 6284, 6310, 6311, 6335, 6343, 6368,
+                      6376, 6391, 6468, 6482, 6484, 6487, 6525, 6563, 6580, 6595, 6596, 6646, 6727, 6737,
+                      6739, 6742, 6746, 6775, 6786, 6834, 6869, 6873, 6875, 6887, 6893, 6920, 6962, 6994,
+                      7014, 7015, 7021, 7028, 7084, 7146, 7162, 7163, 7169, 7184, 7188, 7221, 7243, 7261,
+                      7277, 7281, 7299, 7344, 7365, 7387, 7415, 7418, 7443, 7458, 7473, 7501, 7535, 7570,
+                      7579, 7583, 7635, 7662, 7664, 7676, 7677, 7704, 7707, 7713, 7718, 7735, 7753, 7758,
+                      7778, 7785, 7787, 7805, 7808, 7827, 7830, 7831, 7832, 7844, 7850, 7863, 7867, 7873,
+                      7892, 7909, 7915, 7920, 7939, 7963, 7973, 7988, 7989, 7994, 8008, 8025, 8031, 8038,
+                      8039, 8051, 8078, 8079]}
+    subsample:
+      train: {members: {n: 6000, seed: 0}}
+      val: {members: all}
+      test: {members: all}
+    geometry: per_sample
+    stats: {norm: standard, per_field: {s_xx: robust, s_xy: robust, s_yy: robust}}
+                                           # stresses heavy-tailed (full scan 29 Sep): typical std ~0.03, but
+                                           # max|s_xx| > 10 in 1,315 / 8,448 samples, > 1000 in 19 (up to 5e5);
+                                           # train std 44.6 vs IQR-std 0.028. u_x, u_y are not heavy-tailed
+    # USER DECISION 30 Sep 2026: exclude the stress outliers from TRAINING only (val/test untouched; shards not
+    # rewritten). The joint trainer's samplers (mixture.DatasetSource, train split) never draw these source members
+    # (train_joint.py --train-exclude registry, the default; recorded in the checkpoint config). The 19 = every source
+    # sample with raw max|s_xx| or max|s_yy| > 1000 (full-file scan 29 Sep, joint_probe/vtkhdf/seq_scan_15587734.out;
+    # 176,602 at most in the train shards). 15 of them are train-shard items (1845, 2767, 3049 are not in the 6000-member
+    # train subsample, 7677 is a duplicate-excluded id) and they are exactly the train items with raw max|s| > 1000;
+    # the next-largest train item has 875. SEQ test max |s| 425, val max 910. Manifest stats kept (robust s_* norms and
+    # u_* mean/std move < 0.3% without them: agent_notes/tail-compare-run.md).
+    train_exclude:
+      members: [161, 543, 738, 938, 1014, 1420, 1529, 1838, 1845, 2767, 3049, 3458, 4280, 5536, 5859, 5958, 6402,
+                7677, 7738]
+      rule: "raw max(|s_xx|, |s_yy|) > 1000 over the sample (full source-file scan)"
+
+    verify: ["whether gaot elasticity-squarecloud-hyp00/test.nc (256) is a canonical test set that maps to vtkhdf ids;
+              if so report it (do NOT silently change the split)", "per-sample point counts via SampleOffsets"]
+    budget_gb: {train: 6.9, val: 0.16, test: 0.32}
+    jobs: {n_tasks: 3, tmp_gb: 20, copy_source: true}
+
+  awa2d_csin:
+    type: mesh2d
+    role: train
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/synthetic/AWA_2D_C-Sin.vtkhdf
+    fields: [u]
+    dim: 2
+    n_members: 1500
+    n_times: 21
+    split: {rule: ranges, train: [0, 1140], val: [1140, 1260], test: [1260, 1500]}
+    subsample:
+      train: {members: all, times: all}
+      val: {members: all, times: {start: 0, stride: 2}}
+      test: {members: all, times: all}
+    geometry: fixed                        # 16,431 points shared by every sample -> geom/fixed.h5, 8 phases
+    stats: {norm: standard}
+    budget_gb: {train: 0.8, val: 0.09, test: 0.33}
+    jobs: {n_tasks: 1, tmp_gb: 10, copy_source: true}
+
+  hea2d_lsin:
+    type: mesh2d
+    role: heldout
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/synthetic/HEA_2D_L-Sin.vtkhdf
+    fields: [u]
+    dim: 2
+    n_members: 1500
+    n_times: 21
+    split: {rule: ranges, test: [1260, 1500], calib: {n: 64, seed: 0, from: [0, 1140]}}
+    subsample:
+      test: {members: all, times: all}
+      calib: {members: all, times: {start: 0, stride: 5}}
+    geometry: fixed
+    stats: {norm: standard}
+    budget_gb: {test: 0.3, calib: 0.02}
+    jobs: {n_tasks: 1, tmp_gb: 10, copy_source: true}
+
+  # ════════════════════════════════ 3D surfaces (octree on 3D coords, n_max 16/32/64) ═══════════════════════════
+  nasa_crm:
+    type: surface3d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/unstruct_data/nasa_crm
+    files: "{train,test}/*.h5"
+    fields: [PressureCoefficient, cfx, cfy, cfz]
+    dim: 3
+    split: {rule: nasa_crm_dirs,
+            reference: "pointcloud_patches.NASACRMSource (train/ minus its last 10 sorted files = train, those 10 = val, test/ = test)"}
+    subsample: {train: {members: all}, val: {members: all}, test: {members: all}}
+    geometry: per_sample                   # VERIFIED 29 Sep: NOT fixed. 454,404 points in every file, but 149 distinct
+                                           # coordinate sets: the control surfaces / HTP deflect per case (~235k points
+                                           # move, up to 0.44 in a 64-unit span). NASACRMSource also reads per file.
+    point_paths: [CoordinateX, CoordinateY, CoordinateZ]
+    patch: {n_max: [16, 24, 32, 64], base_div: 32}   # n24 / base_div 32 = the specialist's RECOMMENDED['nasa_crm']
+    stats: {norm: robust, per_field: {cfz: clipped}}   # Cp and cf are spiky. RULE (h5_schema family, 29 Sep): robust
+                                           # (median / IQR-std) unless IQR-std < 0.5 x clipped-std (peaked or zero-inflated
+                                           # field whose IQR collapses -> |z| of hundreds), then clipped (mean / std within
+                                           # q0.001..q0.999). cfz: IQR-std 2.2e-4 vs clipped 6.8e-4 (train stats)
+    verify: ["identical coordinates in all 149 files (else geometry per_sample) -> NO: per_sample"]
+    budget_gb: {train: 3.2, val: 0.37, test: 1.63}     # MEASURED per-sample geometry: 33.3 MB/item f16 train,
+                                                       # 36.9 MB/item f32 (was 0.35/0.08/0.32 + 0.24 shared, fixed)
+    jobs: {n_tasks: 1, mem_gb: 32}                     # 149 units x 2.2 s
+
+  drivaernet:
+    type: surface3d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/external/DrivAerNet++
+    files: "drivaernet_*.h5"               # 8,127 cars, unified geometry/surface/volume schema
+    fields: [pressure, wss_x, wss_y, wss_z]
+    field_map: {pressure: surface/pressure, wss_x: surface/wall_shear_stress_x, wss_y: surface/wall_shear_stress_y,
+                wss_z: surface/wall_shear_stress_z}                # Pa (dataset attrs)
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: official_or_seeded, seeded: {test_frac: 0.10, val_frac: 0.05, seed: 0},
+            note: "OFFICIAL DrivAerNet++ design-id lists (github Mohamedelrefaie/DrivAerNet train_val_test_splits,
+                   commit e5d95e7f48), copied to ariadne/joint/index/drivaernet/: 5819/1148/1154 ids; 4 train ids
+                   have no file, 10 files are in no list (unused). member = position in the sorted file stems.
+                   graphnpde/drivaernet/order_use.txt (40k-point copy) = train+val+test in list order: same split"}
+    subsample:
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 150, seed: 0}}   # seeded 150 of the 1154 official test cars (was {first: 150}: the first
+                                           # 150 sorted ids are all estate-back E_S_* bodies, a biased test set)
+    geometry: per_sample
+    patch: {max_depth: 16}
+    stats: {norm: robust, per_field: {wss_y: clipped, wss_z: clipped}}   # rule at nasa_crm: IQR-std / clipped-std
+                                           # = 0.34 (wss_y), 0.26 (wss_z); pressure 0.53 and wss_x 1.1 stay robust
+    special:
+      surface_only: true                   # never read the 12.5M-point volume group
+    verify: ["surface dataset names -> surface/pressure, surface/wall_shear_stress_{x,y,z} (units attr Pa)",
+             "point count ~520k -> 371k-524k (mean 455k, 20 cars)", "duplicate points -> none (20 cars)"]
+    budget_gb: {train: 15.3, val: 0.7, test: 5.2}      # measured 29.8 MB/item f16, 33-35 MB/item f32 (-> 14.9/0.66/5.2)
+    jobs: {n_tasks: 4, mem_gb: 32}
+
+  superwing:
+    type: surface3d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/external/SuperWing
+    files: "superwing_*.h5"                # 28,856 samples, surface: fixed 32,768 points / sample
+    fields: [Cp, Cf_tau, Cf_z]
+    field_map: {Cp: surface/Cp, Cf_tau: surface/Cf_tau, Cf_z: surface/Cf_z}
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: seeded_groups, group_by: design, test_frac: 0.05, val_frac: 0.02, seed: 0,
+            note: "group = wing design = root attr wing_shape_idx (4,239 designs x up to 8 oper_cond_idx; index of all
+                   28,856 files in ariadne/joint/index/superwing/attrs.json.gz). Designs per split after the
+                   subsampling: train 3529 / val 76 / test 211, disjoint"}
+    subsample:
+      train: {members: {n: 8000, seed: 0}}
+      val: {members: {n: 200, seed: 0}}
+      test: {members: {n: 1000, seed: 0}}
+    geometry: per_sample                   # coords ARE identical within a design (5 designs x 4 conditions checked), but
+                                           # train has ~2.3 samples / design: 1 local phase per item (14.6 GB) is cheaper
+                                           # than a shared 8-phase geometry per design (~36 GB)
+    stats: {norm: robust}
+    special:
+      surface_only: true                   # never read the 2.2M-point volume group
+      slow_open: "opening one file costs 0.6-1.5 s on Lustre (metadata of the 80 MB file); units read ~0.5 s"
+    verify: ["design id attribute and whether designs repeat -> wing_shape_idx; 4,239 designs, 1-8 samples each",
+             "surface field names -> surface/{Cp, Cf_tau, Cf_z}, no unit attrs",
+             "coords identical across samples of one design -> yes (md5, 5 designs)"]
+    budget_gb: {train: 14.9, val: 0.41, test: 2.1}
+    jobs: {n_tasks: 4}
+
+  shift_crash:
+    type: surface3d
+    role: train
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/synthetic/external/Luminary-SHIFT-Crash
+    files: "*.vtkhdf"                      # 5,183 cases x 13 frames (0..120 ms), 376k-node quad shell
+    fields: [u_x, u_y, u_z, stress_vm, effective_plastic_strain, thickness]
+    field_map: {u_x: u_0, u_y: u_1, u_z: u_2}   # PointData names in the files (verified 29 Sep: u_0/u_1/u_2)
+    dim: 3
+    split: {rule: last_n, val: 10, test: 40, exclude: ["00016", "00017", "00657", "00658", "00686"],
+            note: "over the sorted case ids after exclusion. Value scan of all 5,183 files (29 Sep): 00657/00658/00686
+                   have an all-zero specific_energy (not used); 00016/00017 have all-zero stress_vm AND thickness
+                   at every frame (zero-filled), so they are excluded too. Val/test (last 50 ids) unchanged"}
+    subsample:
+      train: {members: {n: 200, seed: 0}, times: [3, 6, 9, 12]}
+      val: {members: all, times: [6, 12]}
+      test: {members: all, times: [3, 6, 9, 12]}
+    geometry: per_frame                    # tree on the DEFORMED coordinates of each frame
+    valid_rules: [{times: [0], fields: all}]   # stress / strain / energy undefined at t=0 (and u = 0)
+    stats: {norm: robust, per_field: {u_x: standard, u_y: standard, u_z: standard, thickness: standard}}
+    special:
+      deformed_points: "points of frame t = reference coords + displacement u(t) unless the VTKHDF stores per-step Points"
+      rigid_body_motion: keep              # displacement includes rigid-body motion; no mean subtraction
+      skip_fields: [specific_energy, stress tensor components]
+    verify: ["excluded ids exist under these names and are the reduced ones", "per-step Points vs displacement",
+             "thickness varies per frame (else static)", "field names in PointData"]
+    budget_gb: {train: 19.0, val: 0.56, test: 4.5}
+    jobs: {n_tasks: 4, mem_gb: 32}
+
+  shift_pump:
+    type: surface3d
+    role: heldout
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/external/Luminary-SHIFT-Pump
+    files: "luminary_pump_sample_*.h5"
+    fields: [pressure, wss_x, wss_y, wss_z]  # surface group; skip the rotating-frame velocity
+    field_map: {pressure: surface/pressure, wss_x: surface/wall_shear_stress_x, wss_y: surface/wall_shear_stress_y,
+                wss_z: surface/wall_shear_stress_z}   # no unit attrs in the h5; values are Pa (pressure -9.8e5..1.6e6,
+                                                      # i.e. gauge); ~29% of points have WSS exactly 0 (non-wall faces)
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: seeded_counts, test: 300, calib: 32, seed: 0}   # over the sorted sample ids
+    subsample: {test: {members: all}, calib: {members: all}}
+    geometry: per_sample
+    patch: {max_depth: 16}
+    stats: {norm: robust, per_field: {wss_x: clipped, wss_y: clipped, wss_z: clipped}}   # rule at nasa_crm (calib
+                                           # stats): ~29% of WSS values are exactly 0, IQR-std / clipped-std = 0.13 / 0.14
+                                           # / 0.03 (robust would give |z| up to ~1000); pressure (1.2) stays robust
+    special:
+      surface_only: true                   # never read the 7.8M-point volume group
+    verify: ["surface field names and units -> surface/{pressure, velocity_*, wall_shear_stress_*}; no unit attrs;
+              Pa-scale values (pressure -9.8e5..1.6e6, WSS +-2.8e4); test/calib are f32, no float16 involved"]
+    budget_gb: {test: 6.0, calib: 0.64}                # measured 19.8-20.8 MB/item f32 (-> 5.9 / 0.66)
+    jobs: {n_tasks: 2, mem_gb: 32}
+
+  # ════════════════════════════════ 3D volume point clouds (octree, n_max 8/16/32/64) ═══════════════════════════
+  team7_cc:
+    type: volume3d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/MAX_3D_TEAM7_CC
+    files: "team7_*.h5"                    # 10,000 steady samples, 12.7k cell centres
+    fields: [B_real_x, B_real_y, B_real_z, B_imag_x, B_imag_y, B_imag_z]
+    field_map: {B_real_x: volume/B_real_x, B_real_y: volume/B_real_y, B_real_z: volume/B_real_z,
+                B_imag_x: volume/B_imag_x, B_imag_y: volume/B_imag_y, B_imag_z: volume/B_imag_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    # REVIEW FIX (30 Sep): was {rule: last_n, val: 250, test: 500} = the last 5 parameter blocks x all 100 meshes.
+    # B barely depends on the block parameters, so val/test items sat next to same-mesh TRAIN items: nearest train
+    # item (max over fields of per-field relL2) < 1e-3 for 76/250 val and 100/500 test, < 1e-2 for 100/250 and
+    # 201/500 (review joint_review/teamdup_pf.json). Now split by MESH, so no val/test mesh is ever trained on.
+    split: {rule: seeded_groups, group_key: id_mod_100, test_frac: 0.10, val_frac: 0.05, seed: 0,
+            note: "ids = 100 blocks of 100: material/frequency params constant within a block, mesh = f(id mod 100)
+                   (100 distinct meshes). Groups = meshes (id mod 100): 10 test meshes x all blocks, 5 val meshes,
+                   85 train meshes (h5_schema passes keys = id % 100). Unseen meshes, and no near-copy in train"}
+    subsample: {train: {members: all}, val: {members: {n: 250, seed: 0}}, test: {members: all}}
+    geometry: per_sample                   # VERIFIED 29 Sep: NOT one fixed geometry. 100 distinct meshes (12.0k-23.3k
+                                           # cell centres), mesh = f(id mod 100), each reused by 100 samples:
+                                           # stored once per mesh (special.share_geometry), values per item
+    patch: {n_max: [8, 16, 32, 64]}
+    stats: {norm: clipped}                 # rule at nasa_crm: IQR-std / clipped-std = 0.29-0.34 (B_real), 0.14-0.15
+                                           # (B_imag) on train; B is concentrated near coil/plate (max |z| ~ 900 even clipped)
+    special:
+      share_geometry: content              # one SHARED geom/g<md5>.h5 per distinct point set (8 phases), not per item
+      skip_fields: [J_real, J_imag, J0, conductivity, relative_permeability, sdf]
+    verify: ["cell centres identical across samples -> NO: 100 meshes (id mod 100), shared by content",
+             "B dataset names and layout -> volume/B_{real,imag}_{x,y,z}, (N,) float32, gzip chunks"]
+    budget_gb: {train: 1.55, val: 0.1, test: 0.4}    # MEASURED values only (0.16 MB/item f16, 0.31-0.38 f32); test 1000 items since the mesh split
+                                                     # + ~1.1 GB shared geom/ (100 meshes x 8 phases x 4 n_max)
+    jobs: {n_tasks: 2}
+
+  team13_cc:
+    type: volume3d
+    role: train
+    kind: points
+    reader: h5_schema
+    source: /path/to/raw_data/synthetic/MAX_3D_TEAM13_CC
+    files: "team13_*.h5"                   # 9,986 samples, 24.8k points
+    fields: [B_real_x, B_real_y, B_real_z]  # B_imag_* identically zero (200 files checked; every file re-checked)
+    field_map: {B_real_x: volume/B_real_x, B_real_y: volume/B_real_y, B_real_z: volume/B_real_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    # REVIEW FIX (30 Sep): was {rule: last_n, val: 250, test: 500}; nearest same-mesh train item < 1e-3 (max over
+    # fields of per-field relL2) for 194/500 test (median 1.6e-3), < 1e-2 for 436/500. Now split by MESH as team7_cc.
+    split: {rule: seeded_groups, group_key: id_mod_100, test_frac: 0.10, val_frac: 0.05, seed: 0,
+            note: "as team7_cc: 100 parameter blocks x mesh = f(id mod 100); ids 0..9999 with 14 files missing.
+                   Groups = meshes: 10 test / 5 val / 85 train meshes"}
+    subsample: {train: {members: all}, val: {members: {n: 250, seed: 0}}, test: {members: all}}
+    geometry: per_sample                   # VERIFIED 29 Sep: 100 distinct meshes (20.0k-25.9k points), mesh = f(id mod 100)
+    patch: {n_max: [8, 16, 32, 64]}
+    stats: {norm: clipped}                 # rule at nasa_crm: IQR-std / clipped-std = 0.026-0.076 on train (B lives in the
+                                           # steel parts; robust would give |z| up to ~700)
+    special:
+      share_geometry: content              # one SHARED geom/g<md5>.h5 per distinct point set (8 phases), not per item
+      check_zero: [volume/B_imag_x, volume/B_imag_y, volume/B_imag_z]   # converter raises if any is non-zero
+                                           # (production: max |B_imag| = 0 in all 9,986 files)
+    verify: ["B_imag identically zero? -> yes (200 files; re-checked per file)",
+             "points identical across samples -> NO: 100 meshes (id mod 100), shared by content"]
+    budget_gb: {train: 1.4, val: 0.08, test: 0.35}   # MEASURED values only (0.15 MB/item f16, 0.28-0.30 f32); test ~1000 items since the mesh split
+                                                     # + ~1.8 GB shared geom/ (100 meshes x 8 phases x 4 n_max)
+    jobs: {n_tasks: 2}
+
+  waverider:
+    type: volume3d
+    role: train
+    kind: points
+    reader: vtu
+    source: /path/to/raw_data/unstruct_data/waverider
+    files: "mach_{5,6,8}/waverider_*.vtu"  # 2-3M-node polyhedral meshes, 297 cases, float64 point data
+    fields: [Pressure, Density, Temperature, Velocity_0, Velocity_1, Velocity_2]
+    dim: 3
+    split: {rule: value_ranges, key: geometry_id, train: [1, 81], val: [81, 91], test: [91, 101],
+            note: "VERIFIED 29 Sep (vtu converter): file ids are 1-BASED, 1..100 (99 unique: 63 missing at every Mach,
+                   40 missing at Mach 5 -> 296 cases). The plan's 0-based 0-79 / 80-89 / 90-99 = file ids 1-80 / 81-90 /
+                   91-100 (value_ranges on the id; all Machs of one geometry share a split): 236 / 30 / 30 cases,
+                   79 / 10 / 10 geometries. (rank_ranges [0,80) [80,90) [90,100) over 99 ids gave only 9 test ids.)
+                   member = 1000 * mach + id"}
+    subsample:
+      points: {n: 262144, seed: "zlib.crc32(f'{mach}_{geometry_id}'.encode())"}   # every split: random subset, original order kept
+      train: {members: all}
+      val: {members: all}
+      test: {members: all}
+    geometry: per_sample
+    patch: {n_max: [8, 16, 32, 64], max_depth: 16}
+    # MEASURED 29 Sep (20 cases, 262,144-node subsets, base_div 8): tokens / item (points / token)
+    #   n8 93.5k (2.8), n16 53.0k (4.95), n32 28.4k (9.2), n48 19.8k (13.2), n64 15.0k (17.5); max_depth never hit.
+    #   Full resolution (1.6-4.7M nodes, 4 cases): n16 705k (4.8), n32 367k (9.3), n48 242k (14.1) tokens / item.
+    #   The plan's "n16 ~ 8 points / token (= 262k points ~ 32,768 tokens)" does not hold for octree volumes
+    #   (TEAM7 / TEAM13 also give 4.6-4.7 at n16): n32 is the ~8-9 points / token setting.
+    stats: {norm: robust, per_field: {Velocity_0: standard, Velocity_1: standard, Velocity_2: standard}}
+    special:
+      convert_once: "read each .vtu once, node data only (converters/vtu.py read_vtu: decodes the appended base64+zlib
+                     arrays directly, never the polyhedral cells; bit-identical to vtkXMLUnstructuredGridReader)"
+      positive_fields: [Pressure, Density, Temperature]      # manifest has log10 stats; log scaling is untested
+      full_archive: true                   # float32 full-resolution copy of every case (points, 6 fields, sub_idx)
+                                           # in <root>/waverider/full/mach<M>/waverider_<id>.h5, ~27 GB, NOT in the
+                                           # manifest -> never staged; the joint items are the 262,144-node subsets
+    verify: ["geometry id parsing and 0/1-based ids -> 1-based 1..100, 63 missing, 40 missing at Mach 5",
+             "point data names -> 16 Float64 node arrays (Pressure, Density, Temperature, MachNumber, VelocityMagnitude,
+              Velocity_0/1/2, GradMach*, GradRho*); the 6 used are present in every file (checked per case)",
+             "memory per case (polyhedral faces) -> read_vtu never decodes cells: peak RSS 1.6 GB per task"]
+    budget_gb: {train: 7.1, val: 1.0, test: 1.0}       # MEASURED 29 Sep: 29.4 MB/item train (f16), 32.7 MB/item f32
+                                                       # -> 236 x 29.4 = 6.9 GB, 30 x 32.7 = 1.0 GB each
+    jobs: {n_tasks: 4, mem_gb: 12, time: "01:30:00"}   # 296 units x ~5 s (read 2-3 s from Lustre + caches + archive)
+
+  team24:
+    type: volume3d
+    role: heldout
+    kind: points
+    reader: vtkhdf
+    source: /path/to/raw_data/synthetic/MAX_3D_TEAM24
+    files: "*.vtkhdf"                      # 512 samples x 12-100 steps (verified), 28.9k-31.8k static points;
+                                           # 128 distinct geometries (geometry_id attr), 4 samples each
+    fields: [B_x, B_y, B_z]
+    field_map: {}                          # components of PointData B
+    dim: 3
+    split: {rule: ranges_sorted, test: [384, 512], calib: [0, 16]}     # positions in the sorted sample ids
+    subsample:
+      test: {members: all, times: {start: 0, stride: 2}}
+      calib: {members: all, times: {start: 0, stride: 4}}
+    geometry: per_sample                   # static across steps, one geometry per sample
+    patch: {n_max: [8, 16, 32, 64]}
+    stats: {norm: standard}                # NOT robust: B is a spike at 0 (air) + a wide slab; IQR-std 0.003 vs
+                                           # std 0.23 (clipped std 0.23), robust would put z ~ 900
+    verify: ["points static across steps", "B layout (N, 3)"]
+    budget_gb: {test: 1.2, calib: 0.1}
+    jobs: {n_tasks: 1}
+
+  # ════════════════ PUBLIC 3D surfaces / volumes (added 16 Oct 2026; public download + citable publication) ════════
+  # All read by converters/h5_schema.py from the group's unified HDF5 schema (geometry/ surface/ volume/ groups).
+  # Points per item: surfaces <= a few 1e5 points, volumes 262,144-point subsets (subsample.points, the h5_schema
+  # opt-in: mode prefix = first n rows of a SHUFFLED file, mode random = default_rng([seed, crc32(file stem)])).
+  # Leaf caches n16/32/64 (surfaces) and n8/16/32/64 (volumes), max_depth 16 (domains up to ~1,250 m).
+  emmi_wing_surf:
+    type: surface3d
+    role: train
+    kind: points
+    reader: h5_schema
+    unit_family: emmi_wing
+    provenance: {paper: "Paischer et al. 2025, Going with the Speed of Sound: Pushing Neural Surrogates into Highly-
+                         turbulent Transonic Regimes (NeurIPS 2025 ML4PS workshop)", arxiv: "2511.21474",
+                 url: "https://huggingface.co/datasets/EmmiAI/Emmi-Wing (full set: data.emmi.ai)",
+                 license: CC-BY-NC-4.0}
+    source: /path/to/raw_data/synthetic/external/Emmi-Wing
+    files: "emmi_wing_run_*.h5"            # 29,452 runs (ids 0..29,727) of the distributor's 29,727 (ids 0..29,999):
+                                           # INCOMPLETE local copy, 275 missing = the tail > 29,727 (271) + 476, 944,
+                                           # 1179, 29094; per official set train 243 / val 6 / test 10 / interpol 16
+    fields: [pressure, wss_x, wss_y, wss_z]
+    field_map: {pressure: surface/pressure, wss_x: surface/wall_shear_stress_x, wss_y: surface/wall_shear_stress_y,
+                wss_z: surface/wall_shear_stress_z}               # surface/rho skipped (no unit attrs in the files)
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: official_or_seeded,
+            exclude: [552, 1030, 1168, 1247, 1283, 1718, 4599, 4955, 4976, 5173, 7039, 7418, 7423, 8674, 9096, 9246,
+                      10948, 11970, 12205, 12539, 12909, 13225, 13356, 14088, 14393, 14406, 15979, 16226, 16524,
+                      16594, 17728, 19107, 19323, 21064, 21337, 22317, 22715, 23038, 23181, 23593, 23991, 24399,
+                      24444, 24855, 24980, 25395, 25428, 25637, 25762, 25932, 25936, 26020, 26981, 27024, 27032,
+                      27203, 27850, 28170, 28653, 28815, 28921, 29749],
+            note: "OFFICIAL in-distribution train / val / test of github.com/Emmi-AI/Emmi-Wing src/datasplits.py
+                   (WingParametricSplitIDs: 25,727 / 1,000 / 1,000 ids; local 25,484 / 994 / 990), copied to
+                   ariadne/joint/index/emmi_wing/official_split.json. exclude = HF erroneous_cases.npy (62 ids,
+                   index/emmi_wing/erroneous_cases.json; 53 train, 1 val, 3 test, 5 OOD, 1 not local). The OOD sets
+                   test_extrapol / test_interpol (1,000 / 984 local) are never used. member = run id"}
+    subsample:
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 100, seed: 0}}
+    geometry: per_sample                   # every run is its own wing (231k-484k surface points, all kept)
+    patch: {max_depth: 16}
+    stats: {norm: robust, per_field: {wss_y: clipped, wss_z: clipped}}   # rule at nasa_crm (train stats 16 Oct):
+                                           # IQR-std / clipped-std = 0.31 (wss_y), 0.30 (wss_z); pressure 0.63, wss_x
+                                           # 0.93 stay robust. |z|max <= 27.4: no asinh
+    special:
+      surface_only: true                   # never read the 1.9-4.1M-point volume group
+    budget_gb: {train: 10.3, val: 0.5, test: 2.4}      # MEASURED 16 Oct: 9.40 / 0.44 / 2.22 GB (18.8 MB/item f16,
+                                                       # 22 MB/item f32); PoU sidecars n16/32/64 1.6 GB each
+    jobs: {n_tasks: 2, mem_gb: 32}
+
+  emmi_wing_vol:
+    type: volume3d
+    role: train
+    kind: points
+    reader: h5_schema
+    unit_family: emmi_wing
+    provenance: {paper: "Paischer et al. 2025 (as emmi_wing_surf)", arxiv: "2511.21474",
+                 url: "https://huggingface.co/datasets/EmmiAI/Emmi-Wing", license: CC-BY-NC-4.0}
+    source: /path/to/raw_data/synthetic/external/Emmi-Wing
+    files: "emmi_wing_run_*.h5"
+    fields: [pressure, rho, velocity_x, velocity_y, velocity_z]
+    field_map: {pressure: volume/pressure, rho: volume/rho, velocity_x: volume/velocity_x, velocity_y: volume/velocity_y,
+                velocity_z: volume/velocity_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    split: {rule: official_or_seeded,
+            exclude: [552, 1030, 1168, 1247, 1283, 1718, 4599, 4955, 4976, 5173, 7039, 7418, 7423, 8674, 9096, 9246,
+                      10948, 11970, 12205, 12539, 12909, 13225, 13356, 14088, 14393, 14406, 15979, 16226, 16524,
+                      16594, 17728, 19107, 19323, 21064, 21337, 22317, 22715, 23038, 23181, 23593, 23991, 24399,
+                      24444, 24855, 24980, 25395, 25428, 25637, 25762, 25932, 25936, 26020, 26981, 27024, 27032,
+                      27203, 27850, 28170, 28653, 28815, 28921, 29749],
+            note: "as emmi_wing_surf (same members: same split, same member subsample)"}
+    subsample:
+      points: {n: 262144, mode: random, seed: 0}    # contiguous source arrays: whole read (~100 MB / run)
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 100, seed: 0}}
+    geometry: per_sample                   # half-model domain |x|, |z| <= 17.4, 0 <= y <= 17.4 (probe 16 Oct): kept whole
+    patch: {n_max: [8, 16, 32, 64], max_depth: 16}
+    stats: {norm: robust, per_field: {velocity_y: clipped}}   # rule at nasa_crm (train stats): IQR-std / clipped-std
+                                           # = 0.39 (velocity_y); pressure 0.62, rho 0.69, velocity_x 0.93, velocity_z
+                                           # 0.62 stay robust. |z|max <= 17.9: no asinh
+    budget_gb: {train: 14.5, val: 0.65, test: 3.2}     # MEASURED: 13.77 / 0.60 / 3.01 GB (27.5 / 30.1 MB/item);
+                                                       # PoU n8/16/32/64 1.7 / 1.9 / 2.0 / 2.0 GB
+    jobs: {n_tasks: 4, mem_gb: 32}
+
+  hiliftaeroml_surf:
+    type: surface3d
+    role: train
+    kind: points
+    reader: h5_schema
+    unit_family: hiliftaeroml
+    provenance: {paper: "Ashton, Clark, Heidt, Ivey, Bose, Agrawal, Goc, Ranade, Adams, Sharpe, Nidhan, Akkurt,
+                         Leibovici, Kossaifi 2026, HiLiftAeroML: A High-Fidelity Computational Fluid Dynamics Dataset
+                         for High-Lift Aircraft Aerodynamics", arxiv: "2605.19565",
+                 url: "https://huggingface.co/datasets/nvidia/HiLiftAeroML",
+                 license: CC-BY-4.0}
+    source: /path/to/raw_data/synthetic/external/HiLiftAeroML
+    files: "hiliftaeroml_geo_*.h5"         # 1,800 = 180 CRM-HL geometries x 10 AoA (4..22), ~23 GB each, WMLES
+    fields: [pressure, wss_x, wss_y, wss_z]
+    field_map: {pressure: surface/pressure, wss_x: surface/wall_shear_stress_x, wss_y: surface/wall_shear_stress_y,
+                wss_z: surface/wall_shear_stress_z}               # Pa (dataset attrs, converted from slug/(in s^2))
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: official_or_seeded, family: geometry,
+            note: "OFFICIAL HF splits/manifest.json family `geometry` (index/hiliftaeroml/manifest.json): 126 / 18 /
+                   36 geometries x all 10 AoA = 1,260 / 180 / 360 cases; no geometry in two splits (checked).
+                   member = 1000 * geometry number + AoA"}
+    subsample:
+      points: {n: 262144, mode: prefix}    # rows are stored SHUFFLED (attr point_order, checked per file): the first
+                                           # n rows are a uniform random subset of the ~142-148M surface nodes
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 100, seed: 0}}
+    geometry: per_sample
+    patch: {max_depth: 16}
+    stats: {norm: robust, per_field: {wss_y: clipped, wss_z: clipped}}   # rule at nasa_crm (train stats 16 Oct):
+                                           # IQR-std / clipped-std = 0.35 (wss_y), 0.17 (wss_z); pressure 0.78, wss_x
+                                           # 0.73 stay robust. |z|max <= 43.8 (robust would give 124 / 119 on wss_y /
+                                           # wss_z and trigger asinh): no asinh
+    special:
+      surface_only: true
+    budget_gb: {train: 8.5, val: 0.4, test: 2.0}       # MEASURED: 7.95 / 0.36 / 1.80 GB (15.9 / 18.0 MB/item);
+                                                       # PoU n16/32/64 1.7 / 1.7 / 1.8 GB
+    jobs: {n_tasks: 2, mem_gb: 24}
+
+  hiliftaeroml_vol:
+    type: volume3d
+    role: train
+    kind: points
+    reader: h5_schema
+    unit_family: hiliftaeroml
+    provenance: {paper: "Ashton et al. 2026 (as hiliftaeroml_surf)", arxiv: "2605.19565",
+                 url: "https://huggingface.co/datasets/nvidia/HiLiftAeroML", license: CC-BY-4.0}
+    source: /path/to/raw_data/synthetic/external/HiLiftAeroML
+    files: "hiliftaeroml_geo_*.h5"
+    fields: [density, pressure, temperature, velocity_x, velocity_y, velocity_z]   # reynolds_stress_* skipped
+    field_map: {density: volume/density, pressure: volume/pressure, temperature: volume/temperature,
+                velocity_x: volume/velocity_x, velocity_y: volume/velocity_y, velocity_z: volume/velocity_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    split: {rule: official_or_seeded, family: geometry, note: "as hiliftaeroml_surf (same members)"}
+    subsample:
+      points: {n: 262144, mode: prefix}    # shuffled rows (~236-242M volume nodes): prefix = uniform random subset
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 100, seed: 0}}
+    geometry: per_sample                   # domain +-623 m around a ~64 m aircraft (half model, y >= 0), kept whole
+    patch: {n_max: [8, 16, 32, 64], max_depth: 16}
+    stats: {norm: robust, per_field: {velocity_z: clipped}}   # rule at nasa_crm (train stats 16 Oct): IQR-std /
+                                           # clipped-std = 0.36 (velocity_z); density 1.00, pressure 0.91, temperature
+                                           # 0.56, velocity_x 0.95, velocity_y 0.77 stay robust. |z|max <= 31.7
+                                           # (temperature): no asinh
+    special:
+      drop_zero_rows: [density, pressure, temperature]   # HF data_quality/: 1,232,817 zero-filled placeholder rows
+                                           # over 1,800 cases (~685 / case; every field exactly 0): never kept
+    budget_gb: {train: 14.7, val: 0.65, test: 3.3}     # MEASURED: 14.28 / 0.63 / 3.17 GB (28.6 / 31.7 MB/item);
+                                                       # PoU n8/16/32/64 2.3 / 3.1 / 3.7 / 3.8 GB
+    jobs: {n_tasks: 3, mem_gb: 24}
+
+  superwing_vol:
+    type: volume3d
+    role: train
+    kind: points
+    reader: h5_schema
+    unit_family: superwing                 # the superwing SURFACE entry's units: same files, same design split
+    provenance: {paper: "Yang et al. 2025, SuperWing: a comprehensive transonic wing dataset", arxiv: "2512.14397",
+                 url: "https://huggingface.co/datasets/yunplus/SuperWing", license: CC-BY-SA-4.0}
+    source: /path/to/raw_data/synthetic/external/SuperWing
+    files: "superwing_*.h5"                # 28,856 samples, 4,239 wing designs
+    fields: [density, pressure, velocity_x, velocity_y, velocity_z]
+    field_map: {density: volume/density, pressure: volume/pressure, velocity_x: volume/velocity_x,
+                velocity_y: volume/velocity_y, velocity_z: volume/velocity_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    split: {rule: seeded_groups, group_by: design, test_frac: 0.05, val_frac: 0.02, seed: 0,
+            note: "IDENTICAL to the superwing surface entry (same rule / seed / fractions over the same 4,239
+                   wing_shape_idx groups, index/superwing/attrs.json.gz): test designs are unseen in both"}
+    subsample:
+      points: {n: 262144, mode: random, seed: 0}
+      train: {members: {n: 500, seed: 0}}
+      val: {members: {n: 20, seed: 0}}
+      test: {members: {n: 100, seed: 0}}
+    geometry: per_sample
+    patch: {n_max: [8, 16, 32, 64], max_depth: 16}
+    stats: {norm: robust}                  # rule at nasa_crm (train stats 16 Oct): IQR-std / clipped-std = 0.70-1.11
+                                           # for every field -> robust everywhere. |z|max <= 15.6: no asinh
+    special:
+      channels_note: "no temperature: the card's data_vol has 8 channels (x y z rho p Vx Vy Vz), T is surface-only"
+      volume_points_note: "2,204,800 cell centres per sample locally = 50 x 44,096 (the card's surface cell count);
+                           the HF card's volume has 3,086,720 = 70 x 44,096 (first 71 wall-normal grid layers). The
+                           local copy apparently keeps 50 wall-normal cell layers: a near-field shell only"
+      mirrored_z: "local volume z is in [-3.3, -0.3] while the local surface z is in [0.3, 3.1] (mirrored); harmless
+                   per item, flip z before pairing surface and volume"
+    budget_gb: {train: 14.5, val: 0.65, test: 3.2}     # MEASURED: 12.97 / 0.57 / 2.85 GB (25.9 / 28.5 MB/item);
+                                                       # PoU n8/16/32/64 1.5 / 1.7 / 1.9 / 2.0 GB
+    jobs: {n_tasks: 4, mem_gb: 24}
+
+  drivaerml_surf:
+    type: surface3d
+    role: heldout
+    kind: points
+    reader: h5_schema
+    unit_family: drivaerml
+    provenance: {paper: "Ashton, Mockett, Fuchs, Fliessbach, Hetmann, Knacke, Schönwald, Skaperdas, Fotiadis,
+                         Walle, Hupertz, Maddix 2024, DrivAerML: High-Fidelity Computational Fluid Dynamics Dataset for
+                         Road-Car External Aerodynamics", arxiv: "2408.11969",
+                 url: "https://huggingface.co/datasets/neashton/drivaerml",
+                 license: CC-BY-SA-4.0}
+    source: /path/to/raw_data/synthetic/external/DrivAerML
+    files: "drivaerml_run_*.h5"            # 484 public runs (500 minus 16 unavailable), hybrid RANS-LES, OpenFOAM
+    fields: [pressure, wss_x, wss_y, wss_z]
+    field_map: {pressure: surface/pressure, wss_x: surface/wall_shear_stress_x, wss_y: surface/wall_shear_stress_y,
+                wss_z: surface/wall_shear_stress_z}               # Pa (attrs); pressure = absolute static pressure
+    point_paths: [geometry/surface_points_x, geometry/surface_points_y, geometry/surface_points_z]
+    dim: 3
+    split: {rule: official_or_seeded, family: full, calib: {n: 8, seed: 0},
+            note: "OFFICIAL HF splits/manifest.json family `full` (seed-42 public baseline 400 / 34 / 50;
+                   index/drivaerml/manifest.json): test = full_test (50 runs); calib = 8 runs drawn by
+                   default_rng(0) from full_train. member = run number"}
+    subsample:
+      points: {n: 262144, mode: random, seed: 0}    # 7.8-8.8M surface points per run
+      test: {members: all}
+      calib: {members: all}
+    geometry: per_sample
+    patch: {max_depth: 16}
+    stats: {norm: robust, per_field: {wss_y: clipped, wss_z: clipped}}   # rule at nasa_crm (CALIB stats, 8 runs):
+                                           # IQR-std / clipped-std = 0.20 (wss_y), 0.30 (wss_z); pressure 0.58, wss_x
+                                           # 0.71 stay robust. |z|max <= 25.8 (robust: 129 on wss_y): no asinh
+    special:
+      surface_only: true
+      normals_note: "geometry/surface_points_normals_* hold 8,265,534 rows vs 8,254,434 points (run 100): not used"
+    budget_gb: {test: 1.0, calib: 0.16}                # MEASURED: 0.92 / 0.15 GB (18.4 MB/item); PoU 0.5 GB
+    jobs: {n_tasks: 1, mem_gb: 24}
+
+  drivaerml_vol:
+    type: volume3d
+    role: heldout
+    kind: points
+    reader: h5_schema
+    unit_family: drivaerml
+    provenance: {paper: "Ashton et al. 2024 (as drivaerml_surf)", arxiv: "2408.11969",
+                 url: "https://huggingface.co/datasets/neashton/drivaerml", license: CC-BY-SA-4.0}
+    source: /path/to/raw_data/synthetic/external/DrivAerML
+    files: "drivaerml_run_*.h5"
+    fields: [pressure, velocity_x, velocity_y, velocity_z]       # incompressible: no density
+    field_map: {pressure: volume/pressure, velocity_x: volume/velocity_x, velocity_y: volume/velocity_y,
+                velocity_z: volume/velocity_z}
+    point_paths: [geometry/volume_points_x, geometry/volume_points_y, geometry/volume_points_z]
+    dim: 3
+    split: {rule: official_or_seeded, family: full, calib: {n: 8, seed: 0}, note: "as drivaerml_surf (same runs)"}
+    subsample:
+      points: {n: 262144, mode: random, seed: 0}    # rows are spatially ORDERED (no point_order attr): whole read,
+                                                    # ~3.8 GB per run (135-147M nodes)
+      test: {members: all}
+      calib: {members: all}
+    geometry: per_sample
+    patch: {n_max: [8, 16, 32, 64], max_depth: 16}
+    stats: {norm: robust, per_field: {velocity_y: clipped, velocity_z: clipped}}   # rule at nasa_crm (CALIB stats,
+                                           # 8 runs): IQR-std / clipped-std = 0.43 (velocity_y), 0.42 (velocity_z);
+                                           # pressure 0.62, velocity_x 1.33 stay robust. |z|max <= 14.7: no asinh
+    special:
+      crop_decision: "NO crop box (16 Oct 2026). Domain x -39.7..79.7, |y| <= 21.6, z -0.32..19.3 m around a 4.6-4.7 m
+                      car, but the mesh is so concentrated that 98.0-98.3% of the nodes lie within the car's bbox
+                      + half a car length, 99.2-99.3% within + one car length, 93.3-93.8% within + 0.5 m (probe of
+                      runs 1, 100, 250 against the full surface bbox): a crop would drop < 2% of the points, and the
+                      training volumes (Emmi-Wing, HiLiftAeroML) keep their far field too"
+    budget_gb: {test: 1.6, calib: 0.25}                # MEASURED: 1.47 / 0.24 GB (29.5 MB/item); PoU 0.7 GB
+    jobs: {n_tasks: 2, mem_gb: 32}

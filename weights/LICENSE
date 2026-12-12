@@ -1,0 +1,10 @@
+The model weights in this directory (ariadne_final.pt, config.json) are
+Copyright (c) 2026 Levi Lingsch, Sepehr Mousavi, Laura De Lorenzis, Siddhartha Mishra
+and are licensed under the Creative Commons Attribution-NonCommercial 4.0
+International License (CC BY-NC 4.0).
+
+Summary: https://creativecommons.org/licenses/by-nc/4.0/
+Full legal text: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+Part of the training data is licensed for non-commercial use only; each dataset
+keeps its own licence (see ariadne/joint/registry.yaml for the sources).

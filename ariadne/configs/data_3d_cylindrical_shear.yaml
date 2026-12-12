@@ -1,0 +1,29 @@
+## Data config for IEU_3D_CylindricalShearFlow (LowRes).
+##
+## 10,000 members x 5 times x 64^3, velocity fields u,v,w (incompressible
+## cylindrical shear flow — highly chaotic). Tokenized via transfer with the
+## CurvedRiemann-trained Phaedra 2x AE (field-agnostic, per-field, 64^3 -> 32^3).
+
+path: "/path/to/raw_data/synthetic/IEU_3D_CylindricalShearFlowLowRes.nc"
+fields: ["u", "v", "w"]
+
+# Disjoint member splits (10000 total)
+val_frac: 0.04   # 400 members
+test_frac: 0.04  # 400 members
+
+max_train_samples: null
+max_val_samples: null
+max_test_samples: null
+
+stats_n_samples: 48
+seed: 0
+
+# Per-field statistics estimated from 48 random members (compute_field_stats.py).
+means:
+  u: 0.0
+  v: 0.0
+  w: 0.0
+stds:
+  u: 0.66485106
+  v: 0.20502090
+  w: 0.20383538

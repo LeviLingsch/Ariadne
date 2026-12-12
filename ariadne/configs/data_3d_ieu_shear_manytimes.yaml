@@ -1,0 +1,48 @@
+## IEU_3D_CylindricalShearFlowManyTimesLowRes — 64^3, 64 members x 25 timesteps.
+#
+# Same flow, domain and 64^3 grid as IEU_3D_CylindricalShearFlowLowRes, but
+# sampled 6x more finely in time: t in [0, 1] with dt = 1/24 (25 steps) instead
+# of dt = 0.25 (5 steps). The 5 original times are the subset t[::6].
+#
+# These are NOT the same realizations as the 10 000-member file: at t=0 the
+# fields differ by ~1% and by t=1 the difference is O(1), i.e. a slightly
+# different initial condition amplified by chaotic dynamics. So the 64 members
+# here are genuinely unseen by the tokenizer even though the member ids 0..63
+# collide with ids in the original file.
+#
+# It IS paired with ManyTimesHighRes (128^3): the grids nest exactly
+# (lo.x == hi.x[::2]) and lo ~= hi[::2] to 2-4% stably across time, so the two
+# files are the same trajectories at two resolutions.
+#
+# Only 64 members, so the split is contiguous and deliberately small:
+# 48 train / 8 val / 8 test.
+
+path: "/path/to/raw_data/synthetic/IEU_3D_CylindricalShearFlowManyTimesLowRes.nc"
+fields: ["u", "v", "w"]
+
+split_mode: contiguous
+n_train_members: 48
+val_frac: 0.0        # unused when split_mode=contiguous
+test_frac: 0.0
+
+# Whole pool is 64 x 25 x 3 = 4 800 samples; no capping needed.
+max_train_samples: null
+max_val_samples: null
+max_test_samples: null
+
+stats_n_samples: 32
+seed: 0
+
+# Deliberately the SAME constants as data_3d_ieu_shear.yaml, not re-estimated.
+# The tokenizer was trained with these, so reusing them keeps the
+# physical -> normalized mapping identical to training. Re-estimating on this
+# file gives std u/v/w = 0.6642 / 0.2178 / 0.2108, i.e. within 0.5-5%; the
+# normalized data is therefore unit-variance to within 5% either way.
+means:
+  u: 7.670851731589323e-10
+  v: -3.828191084444266e-11
+  w: 5.0203252904661155e-11
+stds:
+  u: 0.6672451128416543
+  v: 0.20909405054872518
+  w: 0.20047319997480498

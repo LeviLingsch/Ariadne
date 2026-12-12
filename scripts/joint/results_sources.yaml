@@ -1,0 +1,1688 @@
+# Results-report sources: every number the report prints, mapped to the file it comes from.
+# Read by scripts/joint/results_report.py, which writes renders/results_report/{results.json, tables/*.tex, fig/, index.html}.
+#
+# Entry forms (under `numbers:`; the key is the number's id):
+#   json:  <path>            key: [k1, k2, ...]      JSON lookup. A key is a dict key (string), a list index (int),
+#                                                     or a selector {field: value, ...} = the first list element whose
+#                                                     fields all match.
+#   log:   <path>            regex: '<re>'  group: N  Text lookup (first match, re.MULTILINE); commas in the captured
+#                                                     number are stripped. Prefer JSON; logs only where no JSON exists.
+#   expr:  "<arithmetic>"    from: {name: <id>, ...}  Derived from other numbers (+ - * /, parentheses, and the
+#                                                     functions min, max, abs, log2).
+# Optional per entry:
+#   desc   one line: what the number is          units   e.g. "rel-L1 %", "tokens / field", "bits / token"
+#   fmt    python format spec for display (default ".2f"; "," for integers with separators; "s" for lists / text)
+#   expect the value quoted in earlier summaries; the report checks round(value, decimals of `expect`) == expect and
+#          lists every mismatch (a failed check is reported, never silently corrected)
+#   tags   caveat tags (defined under `caveats:`)            optional: true   missing file -> "pending", not an error
+#   expand {var: [v, ...] | [[id, v], ...], ...}  cartesian product; in the id `{var}` becomes the id part, in every
+#          string field (json path, key strings, regex, desc) `{var}` becomes the value.
+# Paths: relative to `roots.repo` unless they start with `${scratch}` or `/`.
+#
+# Conventions of the underlying evaluations (do not mix them up when adding numbers):
+#   * rel-L1 % = sum|pred - true| / sum|true| in physical units, pooled over the eval set.
+#   * 2D grids, meshes, surfaces: per-field pooled rel-L1, then the MEAN over fields ("mean").
+#   * 3D grids (shear, TG): rel-L1 pooled over all fields u, v, w together ("pooled").
+#   * Tokens and bits are per field (each field is tokenized independently).
+
+version: 1
+
+roots:
+  repo: .
+  scratch: /path/to/scratch/ariadne
+
+caveats:
+  single_seed: "Single training seed per configuration; no error bars."
+  compute_unmatched: "Conv baselines are not matched on training compute or parameter count (see the model-size table); their training budgets are not recorded in the result files."
+  tg_late_only: "On Taylor-Green the pooled win over conv comes from late times (t40, t50); conv is better at t0-t30."
+  not_patch_local: "Encoder-context tokens are not patch-local: a token depends on its 2-hop neighbourhood, which matters for refinement and streaming."
+  fixed_rate: "Rate is the fixed-length code (bits/token x tokens), not entropy-coded; tree/side bits excluded unless stated."
+  tg_bits: "Taylor-Green is evaluated at 17.61 bits/token (FSQ [5,5,5,5,5] + amp 64) to bit-match conv tg16, not at 23.08."
+  eval_subset: "Small evaluation sets: 8 test members or items (shear, Taylor–Green, Cone, NASA-CRM) or 16 members × 2 times (RiemannCurved). The joint test splits are larger."
+  one_sample: "One sample (one member, one time); indicative only."
+  simulation: "Simulation on nested sweep trees with per-leaf additive errors from the patch-local decoder, not a trained refiner."
+  params_v1: "Parameter counts are read from the v1 speed benchmark's model inventory; its timings are NOT used (v1 3D-conv timings are wrong)."
+  continuous: "Unquantized (continuous) model; not a tokenizer at a fixed bit rate."
+  enc_lr_differs: "Shear encoder-context arms use enc-ctx lr 1e-4: at 5e-4 the shear encoder-context module had collapsed to a constant feature shift at 35k steps (that run's encoder-context arm recovered by the end, its no-message arm did not). RiemannCurved and Taylor-Green use 5e-4."
+  grid_route_pretrained: "The Cone grid route uses the native 2D Phaedra AE_FSQ_4x4, pretrained on other 2D datasets (CEU Kelvin-Helmholtz, Riemann, Gauss, RiemannCurved; IEU Gauss, Sin) and not trained on Cone. Projection onto the tiled grids alone, with no tokenizer, already costs more than the patch graph's total error at every n_max."
+  diff_eval_set: "Different evaluation set from the joint test split."
+
+numbers:
+  # ─────────────────────────────── setup: quantizer, bits, model sizes, codebook usage ───────────────────────────────
+  setup.bits:
+    desc: "Phaedra quantizer rate (morph FSQ [5,4,4,3,3,3,2,2] x amp 1024)"
+    units: "bits / token"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [meta, zeroshot_info, bits_per_site]
+    expect: 23.08
+  setup.fsq_levels:
+    desc: "Morphology FSQ levels (shear encoder-context eval token check)"
+    units: "levels"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [token_checks, encctx1e4, fsq_L]
+    fmt: s
+  setup.amp_levels:
+    desc: "Amplitude FSQ levels"
+    units: "levels"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [token_checks, encctx1e4, amp_L]
+    fmt: ","
+  setup.tg_bits:
+    desc: "Taylor-Green quantizer rate (bit-matched to conv tg16)"
+    units: "bits / token"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [bits]
+    expect: 17.61
+    tags: [tg_bits]
+  setup.tg_fsq_levels:
+    desc: "Taylor-Green morphology FSQ levels"
+    units: "levels"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [token_checks, encctx, fsq_L]
+    fmt: s
+  setup.tg_amp_levels:
+    desc: "Taylor-Green amplitude levels"
+    units: "levels"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [token_checks, encctx, amp_L]
+    fmt: ","
+  setup.riemann_tokens:
+    desc: "RiemannCurved tokens per field (128^2, 4x4 patches)"
+    units: "tokens / field"
+    json: renders/speed_benchmark/speed_summary.json
+    key: [rows, {model: "PatchTok_riemann_p4 (patch-local)", prec: fp32}, tokens_per_field_B1]
+    fmt: ","
+  setup.shear_tokens:
+    desc: "Shear tokens per field (64^3, 2^3 patches)"
+    units: "tokens / field"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [token_checks, encctx1e4, tokens_per_field]
+    fmt: ","
+  setup.tg_tokens:
+    desc: "Taylor-Green tokens per field (32^3, 2^3 patches)"
+    units: "tokens / field"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [token_checks, encctx, tokens_per_field]
+    fmt: ","
+  setup.params.patch.{q}:
+    expand:
+      q: [[tokenizer, n_params_tokenizer], [encoder, n_params_encoder], [ctx_decoder, n_params_decoder], [enc_ctx, n_params_enc_ctx]]
+    desc: "Parameters of the RiemannCurved encoder-context run ({q}; tokenizer = patch encoder + patch-local decoder)"
+    units: "parameters"
+    json: renders/context_decoder/CtxDec_riemann_p4_encctx/config.json
+    key: ["{q}"]
+    fmt: ","
+  setup.params.patch.encctx_total:
+    desc: "Parameters of the encoder-context model: encoder + encoder-context module + context decoder"
+    units: "parameters"
+    expr: "a + b + c"
+    from: {a: setup.params.patch.encoder, b: setup.params.patch.enc_ctx, c: setup.params.patch.ctx_decoder}
+    fmt: ","
+  setup.params.{m}.{part}:
+    expand:
+      m: [[native2d, "native 2D Phaedra (conv)"], [conv2x, "conv 2x (Phaedra_IEUShear_2x)"], [convtg16, "conv tg16 (Phaedra_TG_16cubed)"]]
+    # native2d = Phaedra_AE_FSQ_4x4 (EMA), multi-dataset pretrained (Phaedra/configs/data_pretraining.yaml), loaded by
+    # scripts/phaedra2d_baseline.py:load_phaedra2d, the same model every RiemannCurved / Cone "native 2D Phaedra" number uses.
+      part: [enc, dec]
+    desc: "Parameters, {part}, {m}"
+    units: "parameters"
+    json: renders/speed_benchmark/speed_summary.json
+    key: [rows, {model: "{m}", prec: fp32}, params, "{part}"]
+    fmt: ","
+    tags: [params_v1]
+  setup.params.{m}.total:
+    expand:
+      m: [native2d, conv2x, convtg16]
+    desc: "Parameters, encoder + decoder, {m}"
+    units: "parameters"
+    expr: "a + b"
+    from: {a: "setup.params.{m}.enc", b: "setup.params.{m}.dec"}
+    fmt: ","
+    tags: [params_v1]
+  setup.ctx.{q}:
+    expand:
+      q: [[knn, knn], [mix_layers, mix_layers], [enc_ctx_layers, enc_ctx_layers], [overlap_2d, overlap], [steps, steps]]
+    desc: "Context-decoder / encoder-context hyper-parameter {q} (RiemannCurved encoder-context run)"
+    units: "value"
+    json: renders/context_decoder/CtxDec_riemann_p4_encctx/config.json
+    key: [args, "{q}"]
+    fmt: "g"
+  setup.ctx.overlap_3d:
+    desc: "PoU overlap of the 3D grid context decoders (2^3 patches)"
+    units: "value"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [ctx, {label: ft}, overlap]
+    fmt: "g"
+  setup.encctx_module_params:
+    desc: "Encoder-context module parameters (EncoderContext, 2 message-passing rounds)"
+    units: "parameters"
+    log: renders/context_decoder/CtxDec3D_encctx_compare4_shear/NOTES_read_first.txt
+    regex: 'EncoderContext has ([0-9,]+) params'
+    fmt: ","
+  setup.encctx_pernode_params:
+    desc: "Per-node (no-message) part of the encoder-context module"
+    units: "parameters"
+    log: renders/context_decoder/CtxDec3D_encctx_compare4_shear/NOTES_read_first.txt
+    regex: 'hold\s+([0-9,]+) of them and act on each patch alone'
+    fmt: ","
+  setup.usage.{d}.{part}:
+    expand:
+      d: [[riemann, riemann], [crm, crm]]
+      part: [morph, amp]
+    desc: "Codebook usage (entropy of used codes), {part}, {d}"
+    units: "bits"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: ["{d}", usage_bits, "{part}"]
+  setup.usage.cone.{part}:
+    expand:
+      part: [morph, amp]
+    desc: "Codebook usage, {part}, Cone n16"
+    units: "bits"
+    json: renders/tok_pointclouds/tok_pointclouds_cone.json
+    key: [cone, usage_bits, "{part}"]
+  setup.usage.{d}.eff:
+    expand:
+      d: [riemann, crm, cone]
+    desc: "Effective code bits used (morph + amp), {d}"
+    units: "bits of 23.08"
+    expr: "a + b"
+    from: {a: "setup.usage.{d}.morph", b: "setup.usage.{d}.amp"}
+  setup.usage.shear.eff:
+    desc: "Effective code bits used, shear patch-local tokenizer"
+    units: "bits of 23.08"
+    log: tok_eval_15275562.out
+    regex: 'gnn:learned: morph .*?effective ([0-9.]+) of 23\.08 bits/site'
+  setup.usage.tg.eff:
+    desc: "Effective code bits used, Taylor-Green patch-local tokenizer"
+    units: "bits of 17.61"
+    log: tok_eval_15275562.out
+    regex: 'gnn:learned: morph .*?effective ([0-9.]+) of 17\.61 bits/site'
+    tags: [tg_bits]
+
+  # ─────────────────────────────── point clouds vs the grid route ───────────────────────────────
+  sweep.{n}.{q}:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+      q: [[gnn, gnn_quant], [cont, gnn_cont], [zeroshot, zeroshot], [leafmean, leaf_mean], [tiled, tiled], [tiled_interp, tiled_interp]]
+    desc: "Cone sweep {n}: {q} (rel-L1 mean over p, rho, v1, v2; 8 test items)"
+    units: "rel-L1 %"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: "{n}"}, relL1, "{q}", mean]
+    tags: [single_seed, eval_subset]
+  sweep.{n}.tokens:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: patch-graph tokens per field (mean over items)"
+    units: "tokens / field"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: "{n}"}, tokens, mean]
+    fmt: ",.0f"
+  sweep.{n}.tiled_tokens:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: tiled-grid tokens per field (budget-matched grid route)"
+    units: "tokens / field"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: "{n}"}, tiled_tokens, mean]
+    fmt: ",.0f"
+  sweep.{n}.bpp:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: bits per point per field (codes only)"
+    units: "bits / point"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: "{n}"}, bits_per_point]
+    tags: [fixed_rate]
+  sweep.{n}.morph_usage:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: morph code bits used (of 13.08)"
+    units: "bits"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: "{n}"}, usage_bits, morph]
+  sweep.n16.tiled_bpp:
+    desc: "Cone n16-matched tiled grid route: bits per point"
+    units: "bits / point"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: n16}, tiled_bits_per_point]
+  sweep.single_grid:
+    desc: "Cone: single 128^2 grid -> 2D Phaedra -> interpolate back (1,024 tokens)"
+    units: "rel-L1 %"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [single_grid, relL1, phaedra, mean]
+    expect: 12.69
+  sweep.single_grid_interp:
+    desc: "Cone: single 128^2 grid, projection only (no tokenizer)"
+    units: "rel-L1 %"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [single_grid, relL1, interp_only, mean]
+  sweep.points_per_item:
+    desc: "Cone test items: points per item (dedup nodes, mean)"
+    units: "points / item"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [configs, {label: n16}, points, mean]
+    fmt: ",.0f"
+  proj.{f}.{q}:
+    expand:
+      f: [rho, p]
+      q: [[single_interp, [single, interp_only]], [single_total, [single, total]], [tiled_interp, [tiled, interp_only]], [tiled_total, [tiled, total]], [gnn_total, [gnn, total]]]
+    desc: "Cone item 639 grid projection, {f}: {q}"
+    units: "rel-L1 %"
+    json: renders/tok_pointclouds/cone_grid_projection_{f}.json
+    key: "{q}"
+    tags: [one_sample]
+  proj.tiled_tokens:
+    desc: "Cone item 639: tokens of the 6x6 tiled grids"
+    units: "tokens / field"
+    json: renders/tok_pointclouds/cone_grid_projection_rho.json
+    key: [tiled, tokens]
+    fmt: ","
+  proj.gnn_tokens:
+    desc: "Cone item 639: patch-graph tokens (n_max 16)"
+    units: "tokens / field"
+    json: renders/tok_pointclouds/cone_grid_projection_rho.json
+    key: [gnn, tokens]
+    fmt: ","
+  proj.pixel_over_mesh:
+    desc: "Cone item 639: single-grid pixel size over the near-body mesh spacing"
+    units: "ratio"
+    json: renders/tok_pointclouds/cone_grid_projection_rho.json
+    key: [grid_over_mesh_h, single]
+    fmt: ".0f"
+  pc.cone.{q}:
+    expand:
+      q: [[gnn, "patch GNN tokenizer (quant)"], [cont, "patch GNN tokenizer (continuous)"], [leafmean, "leaf mean only (exact)"], [tiled, "tiled interp -> 2D Phaedra (budget-matched)"]]
+    desc: "Cone n16 tokenizer eval: {q} (8 test items)"
+    units: "rel-L1 %"
+    json: renders/tok_pointclouds/tok_pointclouds_cone.json
+    key: [cone, table, "{q}", mean]
+    tags: [single_seed, eval_subset]
+  pc.cone.bpp:
+    desc: "Cone n16: bits per point (codes only)"
+    units: "bits / point"
+    json: renders/tok_pointclouds/tok_pointclouds_cone.json
+    key: [cone, bits_per_point]
+    tags: [fixed_rate]
+  pc.crm.{q}:
+    expand:
+      q: [[gnn, "patch GNN tokenizer (quant)"], [cont, "patch GNN tokenizer (continuous)"], [leafmean, "leaf mean only (exact)"]]
+    desc: "NASA-CRM Cp, n_max 24: {q} (8 test items)"
+    units: "rel-L1 %"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: [crm, table, "{q}", mean]
+    tags: [single_seed, eval_subset]
+  pc.crm.bpp:
+    desc: "NASA-CRM: bits per point (codes only)"
+    units: "bits / point"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: [crm, bits_per_point]
+    tags: [fixed_rate]
+  pc.crm.tokens:
+    desc: "NASA-CRM: tokens per item (n_max 24)"
+    units: "tokens / field"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: [crm, tokens_per_item]
+    fmt: ",.0f"
+  pc.crm.points:
+    desc: "NASA-CRM: points per item"
+    units: "points / item"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: [crm, points_per_item]
+    fmt: ",.0f"
+  pc.riemann.native_cont:
+    desc: "RiemannCurved: native 2D Phaedra, unquantized"
+    units: "rel-L1 %"
+    json: renders/tok_pointclouds/tok_pointclouds_riemann_crm.json
+    key: [riemann, table, "native 2D Phaedra (continuous)", mean]
+    tags: [continuous]
+
+  # ─────────────────────────────── context decoder ───────────────────────────────
+  ctx.riemann.local:
+    desc: "RiemannCurved: patch-local decoder (quantized patch tokenizer)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, table, "local decoder (patch-only)", mean]
+    expect: 7.12
+    tags: [single_seed, eval_subset]
+  ctx.riemann.frozen:
+    desc: "RiemannCurved: context decoder, frozen tokens"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, table, "context decoder (mixer + PoU)", mean]
+    expect: 5.01
+    tags: [single_seed, eval_subset]
+  ctx.riemann.ft:
+    desc: "RiemannCurved: context decoder, encoder fine-tuned"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec_riemann_p4_ftenc/context_decoder_riemann.json
+    key: [riemann, table, "context decoder (mixer + PoU)", mean]
+    expect: 4.51
+    tags: [single_seed, eval_subset]
+  ctx.riemann.native:
+    desc: "RiemannCurved: native 2D Phaedra AE_FSQ_4x4 (conv, multi-dataset pretrained incl. RiemannCurved), quantized, same bits"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, table, "native 2D Phaedra (quant)", mean]
+    expect: 3.50
+  ctx.riemann.seam.{r}:
+    expand:
+      r: [[local, ["CtxDec_riemann_p4", "local decoder (patch-only)"]], [frozen, ["CtxDec_riemann_p4", "context decoder (mixer + PoU)"]],
+          [ft, ["CtxDec_riemann_p4_ftenc", "context decoder (mixer + PoU)"]], [native, ["CtxDec_riemann_p4", "native 2D Phaedra (quant)"]]]
+    desc: "RiemannCurved: reconstructed / true step across patch edges ({r})"
+    units: "ratio (1 = true step)"
+    json: renders/context_decoder/{r[0]}/context_decoder_riemann.json
+    key: [riemann, seams, "{r[1]}", mean, jump_rec_over_true]
+  ctx.riemann.members:
+    desc: "RiemannCurved eval members (test)"
+    units: "member ids"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, members]
+    fmt: s
+  ctx.riemann.times:
+    desc: "RiemannCurved eval times"
+    units: "time indices"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, times]
+    fmt: s
+  ctx.cone.{n}.{r}:
+    expand:
+      n: [[n16, CtxDec_cone], [n128, CtxDec_cone_n128], [n256, CtxDec_cone_n256]]
+      r: [[local, "local decoder (patch-only)"], [frozen, "context decoder (mixer + PoU)"]]
+    desc: "Cone {n}: {r} ({n} tokens frozen)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/{n}/context_decoder_cone.json
+    key: [cone, table, "{r}", mean]
+    tags: [single_seed, eval_subset]
+  ctx.cone.{n}.ft:
+    expand:
+      n: [[n128, CtxDec_cone_n128_ftenc], [n256, CtxDec_cone_n256_ftenc]]
+    desc: "Cone {n}: context decoder, encoder fine-tuned"
+    units: "rel-L1 %"
+    json: renders/context_decoder/{n}/context_decoder_cone.json
+    key: [cone, table, "context decoder (mixer + PoU)", mean]
+    tags: [single_seed, eval_subset]
+  ctx.cone.{n}.tokens:
+    expand:
+      n: [[n16, CtxDec_cone], [n128, CtxDec_cone_n128], [n256, CtxDec_cone_n256]]
+    desc: "Cone {n}: tokens per field"
+    units: "tokens / field"
+    json: renders/context_decoder/{n}/context_decoder_cone.json
+    key: [cone, tokens_per_item]
+    fmt: ",.0f"
+  ctx.cone.{n}.seam.{r}:
+    expand:
+      n: [[n16, CtxDec_cone], [n128, CtxDec_cone_n128], [n256, CtxDec_cone_n256]]
+      r: [[local, "local decoder (patch-only)"], [frozen, "context decoder (mixer + PoU)"]]
+    desc: "Cone {n}: reconstructed / true step across patch edges, {r}"
+    units: "ratio (1 = true step)"
+    json: renders/context_decoder/{n}/context_decoder_cone.json
+    key: [cone, seams, "{r}", mean, jump_rec_over_true]
+  ctx.{d}.{r}:
+    expand:
+      d: [[shear, ["CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json", "shear"]], [tg, ["CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json", "Taylor-Green"]]]
+      r: [[local, "patch-local tokenizer (reference)"], [frozen, "context frozen"], [ft, "context ft"], [conv, "conv (quant)"]]
+    desc: "{d[1]} 3D: {r} (rel-L1 pooled over u, v, w)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/{d[0]}
+    key: [table, "{r}", pooled]
+    tags: [single_seed, eval_subset]
+  ctx.shear.frozen_ov05:
+    desc: "shear 3D: context decoder, frozen tokens, PoU overlap 0.5 (no blending at voxel centres)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [table, "context frozen_ov05", pooled]
+    tags: [single_seed, eval_subset]
+  ctx.crm.{r}:
+    expand:
+      r: [[local, "patch-local tokenizer (reference)"], [frozen, "context frozen"], [ft, "context ft"]]
+    desc: "NASA-CRM Cp: {r}"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_compare_nasa_crm/eval3d_nasa_crm_frozen_ft.json
+    key: [table, "{r}", mean]
+    tags: [single_seed, eval_subset]
+  ctx.crm.tokens:
+    desc: "NASA-CRM: tokens per item (n_max 24), context eval"
+    units: "tokens / field"
+    json: renders/context_decoder/CtxDec3D_compare_nasa_crm/eval3d_nasa_crm_frozen_ft.json
+    key: [tokens_per_item]
+    fmt: ",.0f"
+  ctx.shear.seam.{r}.{m}:
+    expand:
+      r: [[local, "patch-local tokenizer (reference)"], [frozen, "context frozen"], [ft, "context ft"], [conv, "conv (quant)"]]
+      m: [J, S, G]
+    desc: "shear 3D seam metric {m} along x, {r} (J: error jump across faces / inside, S: rec/true step across faces, G: gradient error)"
+    units: "ratio"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [seams, "{r}", x, "{m}"]
+    fmt: ".3f"
+  ctx.crm.seam.{r}:
+    expand:
+      r: [[local, "patch-local tokenizer (reference)"], [frozen, "context frozen"], [ft, "context ft"]]
+    desc: "NASA-CRM: rec/true step across patch edges, {r}"
+    units: "ratio"
+    json: renders/context_decoder/CtxDec3D_compare_nasa_crm/eval3d_nasa_crm_frozen_ft.json
+    key: [seams, "{r}", step_ratio]
+  ctx.{d}.steps_ft:
+    expand:
+      d: [[shear, ["CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json", "shear"]], [tg, ["CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json", "Taylor-Green"]]]
+    desc: "{d[1]} 3D context decoder (ft): last training step index"
+    units: "steps"
+    json: renders/context_decoder/{d[0]}
+    key: [ctx, {label: ft}, step]
+    fmt: ","
+  ctx.shear.members:
+    desc: "shear eval members"
+    units: "member ids"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [members]
+    fmt: s
+  ctx.shear.times:
+    desc: "shear eval times"
+    units: "time indices"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [times]
+    fmt: s
+  ctx.tg.members:
+    desc: "TG eval members"
+    units: "member ids"
+    json: renders/context_decoder/CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json
+    key: [members]
+    fmt: s
+  ctx.tg.times:
+    desc: "TG eval times"
+    units: "time indices"
+    json: renders/context_decoder/CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json
+    key: [times]
+    fmt: s
+  # Per-member breakdown: the reviewer's re-run on CPU in fp32 (28 Sep; script per_member_fp32.py in the same directory,
+  # jobs 15490430 / 15490431). Same checkpoints (CtxDec_{shear,tg}_p2_ov10 frozen, CtxDec_{shear,tg}_p2_ov10_ftenc ft),
+  # the same 8 test members in the same order and the same times as the GPU evaluation (eval3d_*.json above); conv runs
+  # in fp32 here (shear pooled 3.827) vs bf16 autocast on the GPU (3.837). The report checks the member lists match.
+  ctx.pm.{d}.m{k}.{q}:
+    expand:
+      d: [[shear, [pm_shear_15490430.log, shear]], [tg, [pm_tg_15490431.log, Taylor-Green]]]
+      k: [0, 1, 2, 3, 4, 5, 6, 7]
+      q: [[member, [1, ".0f", member id]], [frozen, [2, ".3f", context frozen]], [ft, [3, ".3f", context ft]], [conv, [4, ".3f", conv fp32]]]
+    desc: "Reviewer's fp32 CPU re-run ({d[1]}), member line {k}: {q[2]} (rel-L1 % pooled over u, v, w and the eval times)"
+    units: "rel-L1 % (member: id)"
+    log: /path/to/scratch/claude_review_ctxdec3d/{d[0]}
+    regex: '^(?:member [^\n]*\n){{k}}member (\d+): frozen ([0-9.]+)\s+ft ([0-9.]+)\s+conv_fp32 ([0-9.]+)'
+    group: "{q[0]}"
+    fmt: "{q[1]}"
+    tags: [single_seed, eval_subset]
+  ctx.pm.{d}.pooled.{q}:
+    expand:
+      d: [[shear, [pm_shear_15490430.log, shear]], [tg, [pm_tg_15490431.log, Taylor-Green]]]
+      q: [[frozen, [1, context frozen]], [ft, [2, context ft]], [conv, [3, conv fp32]]]
+    desc: "Reviewer's fp32 CPU re-run ({d[1]}): pooled rel-L1 over the 8 members, {q[1]}"
+    units: "rel-L1 %"
+    log: /path/to/scratch/claude_review_ctxdec3d/{d[0]}
+    regex: '^POOLED frozen ([0-9.]+)\s+ft ([0-9.]+)\s+conv_fp32 ([0-9.]+)'
+    group: "{q[0]}"
+    fmt: ".3f"
+  ctx.pm.{d}.{a}.d{k}:
+    expand:
+      d: [[shear, [pm_shear_15490430.log, shear]], [tg, [pm_tg_15490431.log, Taylor-Green]]]
+      a: [ft, frozen]
+      k: [0, 1, 2, 3, 4, 5, 6, 7]
+    desc: "Reviewer's fp32 CPU re-run ({d[1]}): context {a} minus conv fp32, member line {k} (negative: context {a} better)"
+    units: "rel-L1 percentage points"
+    log: /path/to/scratch/claude_review_ctxdec3d/{d[0]}
+    regex: '^{a} - conv_fp32 per member \(pct pts\): \[\s*(?:[-0-9.]+\s+){{k}}([-0-9.]+)'
+    fmt: ".3f"
+  ctx.pm.{d}.{a}.{w}:
+    expand:
+      d: [[shear, [pm_shear_15490430.log, shear]], [tg, [pm_tg_15490431.log, Taylor-Green]]]
+      a: [ft, frozen]
+      w: [[wins, [1, members where it beats conv]], [n, [2, members compared]]]
+    desc: "Reviewer's fp32 CPU re-run ({d[1]}): context {a} vs conv fp32, {w[1]}"
+    units: "members"
+    log: /path/to/scratch/claude_review_ctxdec3d/{d[0]}
+    regex: '^{a} - conv_fp32 per member \(pct pts\): \[[^\]]*\] wins (\d+) / (\d+)'
+    group: "{w[0]}"
+    fmt: ".0f"
+  ctx.pm.{d}.{a}.{f}:
+    expand:
+      d: [shear, tg]
+      a: [ft, frozen]
+      f: [min, max]
+    desc: "Reviewer's fp32 CPU re-run ({d}): {f} over members of ({a} minus conv fp32)"
+    units: "rel-L1 percentage points"
+    expr: "{f}(a, b, c, e, g, h, i, j)"
+    from: {a: "ctx.pm.{d}.{a}.d0", b: "ctx.pm.{d}.{a}.d1", c: "ctx.pm.{d}.{a}.d2", e: "ctx.pm.{d}.{a}.d3",
+           g: "ctx.pm.{d}.{a}.d4", h: "ctx.pm.{d}.{a}.d5", i: "ctx.pm.{d}.{a}.d6", j: "ctx.pm.{d}.{a}.d7"}
+    fmt: ".3f"
+  ctx.pm.{d}.{a}.losses:
+    expand:
+      d: [shear, tg]
+      a: [ft, frozen]
+    desc: "Reviewer's fp32 CPU re-run ({d}): members where context {a} is worse than conv fp32 (compared minus wins; no margin is exactly 0)"
+    units: "members"
+    expr: "n - w"
+    from: {n: "ctx.pm.{d}.{a}.n", w: "ctx.pm.{d}.{a}.wins"}
+    fmt: ".0f"
+  ctx.pm.{d}.ft.gain_{f}:
+    expand:
+      d: [shear, tg]
+      f: [[lo, max], [hi, min]]
+    desc: "Reviewer's fp32 CPU re-run ({d}): fine-tuned context decoder's margin over conv fp32 ({f}; conv minus ft)"
+    units: "rel-L1 percentage points"
+    expr: "-a"
+    from: {a: "ctx.pm.{d}.ft.{f}"}
+    # 3 decimals, as printed in the log: rounding the log's 3-dp values again to 2 dp can go either way at a 5 (e.g. 0.155).
+    fmt: ".3f"
+  ctx.pm.{d}.frozen.loss_{f}:
+    expand:
+      d: [shear]
+      f: [[lo, min], [hi, max]]
+    desc: "Reviewer's fp32 CPU re-run ({d}): frozen context decoder minus conv fp32 ({f})"
+    units: "rel-L1 percentage points"
+    expr: "a"
+    from: {a: "ctx.pm.{d}.frozen.{f}"}
+    # 3 decimals: the log prints 0.155 and 0.225, which cannot be rounded to 2 dp without guessing the 4th digit.
+    fmt: ".3f"
+  ctx.{d}.conv_3dp:
+    expand:
+      d: [[shear, "CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json"], [tg, "CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json"]]
+    desc: "{d} 3D: conv (quant) on the GPU, bf16 autocast, pooled rel-L1 (3 decimals, to set against the fp32 CPU re-run)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/{d}
+    key: [table, "conv (quant)", pooled]
+    fmt: ".3f"
+  ctx.cone.items:
+    desc: "Cone eval items (ConeSource test indices)"
+    units: "item ids"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [meta, items]
+    fmt: s
+  ctx.crm.items:
+    desc: "NASA-CRM eval items (test indices)"
+    units: "item ids"
+    json: renders/context_decoder/CtxDec3D_compare_nasa_crm/eval3d_nasa_crm_frozen_ft.json
+    key: [items]
+    fmt: s
+
+  # ─────────────────────────────── encoder-side context, controls, isolation ───────────────────────────────
+  enc.riemann.{r}:
+    expand:
+      r: [[control, CtxDec_riemann_p4_ftenc_cont], [nomsg, CtxDec_riemann_p4_encctx_nomsg], [encctx, CtxDec_riemann_p4_encctx],
+          [wide_frozen, CtxDec_riemann_p4_wide], [wide_ft, CtxDec_riemann_p4_wide_ftenc], [bigenc, CtxDec_riemann_p4_bigenc_ftenc]]
+    desc: "RiemannCurved: context decoder run {r}"
+    units: "rel-L1 %"
+    json: renders/context_decoder/{r}/context_decoder_riemann.json
+    key: [riemann, table, "context decoder (mixer + PoU)", mean]
+    tags: [single_seed, eval_subset]
+  enc.shear.{r}:
+    expand:
+      r: [[ft, "context ft"], [control, "context control"], [nomsg, "context nomsg1e4"], [encctx, "context encctx1e4"], [conv, "conv (quant)"], [local, "patch-local tokenizer (reference)"]]
+    desc: "shear 3D, enc-ctx lr 1e-4 comparison: {r} (pooled over u, v, w)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [table, "{r}", pooled]
+    tags: [single_seed, eval_subset, enc_lr_differs]
+  enc.shear5e4.{r}:
+    expand:
+      r: [[nomsg, "context nomsg"], [encctx, "context encctx"]]
+    desc: "shear 3D at enc-ctx lr 5e-4 (collapsed module; not a context test): {r}"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_shear/eval3d_shear_ft_control_nomsg_encctx.json
+    key: [table, "{r}", pooled]
+    tags: [single_seed]
+  enc.tg.{r}:
+    expand:
+      r: [[ft, "context ft"], [control, "context control"], [nomsg, "context nomsg"], [encctx, "context encctx"], [conv, "conv (quant)"], [local, "patch-local tokenizer (reference)"]]
+    desc: "TG 3D, 4-arm comparison: {r} (pooled over u, v, w)"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [table, "{r}", pooled]
+    tags: [single_seed, eval_subset, tg_bits]
+  enc.shear.t.{r}.{t}:
+    expand:
+      r: [[local, "patch-local tokenizer (reference)"], [ft, "context ft"], [control, "context control"], [nomsg, "context nomsg1e4"], [encctx, "context encctx1e4"], [conv, "conv (quant)"]]
+      t: ["0", "2", "4"]
+    desc: "shear 3D, t={t}: {r}"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [per_time, "{r}", "{t}"]
+  enc.tg.t.{r}.{t}:
+    expand:
+      r: [[local, "patch-local tokenizer (reference)"], [ft, "context ft"], [control, "context control"], [nomsg, "context nomsg"], [encctx, "context encctx"], [conv, "conv (quant)"]]
+      t: ["0", "20", "30", "40", "50"]
+    desc: "TG 3D, t={t}: {r}"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [per_time, "{r}", "{t}"]
+  enc.tg.t.frozen.{t}:
+    expand:
+      t: ["0", "20", "30", "40", "50"]
+    desc: "TG 3D, t={t}: context decoder, frozen tokens"
+    units: "rel-L1 %"
+    json: renders/context_decoder/CtxDec3D_compare_tg/eval3d_tg_frozen_ft.json
+    key: [per_time, "context frozen", "{t}"]
+  enc.msg.{d}.{w}:
+    expand:
+      d: [[shear, ["CtxDec3D_encctx_compare_lr1e4_shear", "encctx1e4"]], [tg, ["CtxDec3D_encctx_compare4_tg", "encctx"]]]
+      w: [[with, 1], [removed, 2]]
+    desc: "{d[1]}: encoder-context model re-encoded with messages removed at eval (group {w}: 1 = with, 2 = removed)"
+    units: "rel-L1 %"
+    log: renders/context_decoder/{d[0]}/window_gap.txt
+    regex: '^\s+{d[1]}\s+codes changed by removing the messages.*?with messages ([0-9.]+)% vs messages removed ([0-9.]+)%'
+    group: "{w}"
+    tags: [eval_subset]
+  enc.msg.{d}.codes_changed:
+    expand:
+      d: [[shear, ["CtxDec3D_encctx_compare_lr1e4_shear", "encctx1e4"]], [tg, ["CtxDec3D_encctx_compare4_tg", "encctx"]]]
+    desc: "{d[1]}: share of codes that change when the messages are removed"
+    units: "%"
+    log: renders/context_decoder/{d[0]}/window_gap.txt
+    regex: '^\s+{d[1]}\s+codes changed by removing the messages: ([0-9.]+)%'
+    fmt: ".1f"
+  enc.riemann.steps:
+    desc: "RiemannCurved context runs: last training step"
+    units: "steps"
+    json: renders/context_decoder/CtxDec_riemann_p4_encctx/context_decoder_riemann.json
+    key: [riemann, step]
+    fmt: ","
+  enc.riemann.n_steps:
+    desc: "RiemannCurved encoder-context arms: number of training steps (last step index + 1)"
+    units: "steps"
+    expr: "a + 1"
+    from: {a: enc.riemann.steps}
+    fmt: ","
+  enc.{d}.n_steps_arm:
+    expand:
+      d: [shear, tg]
+    desc: "{d}: training steps of the control / nomsg / encctx arms (last step index + 1)"
+    units: "steps"
+    expr: "a + 1"
+    from: {a: "enc.{d}.steps_arm"}
+    fmt: ","
+  enc.{d}.steps_arm:
+    expand:
+      d: [[shear, ["CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json", "shear"]], [tg, ["CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json", "Taylor-Green"]]]
+    desc: "{d[1]}: last step index of the control / nomsg / encctx arms (after the ft init)"
+    units: "steps"
+    json: renders/context_decoder/{d[0]}
+    key: [ctx, {label: control}, step]
+    fmt: ","
+
+  # ─────────────────────────────── derived gaps for the headline comparison ───────────────────────────────
+  head.riemann.gap_closed:
+    desc: "RiemannCurved: share of the patch-local -> conv gap closed by encoder context"
+    units: "%"
+    expr: "100 * (a - b) / (a - c)"
+    from: {a: ctx.riemann.local, b: enc.riemann.encctx, c: ctx.riemann.native}
+    fmt: ".0f"
+  head.{d}.ratio:
+    expand:
+      d: [[riemann, [enc.riemann.encctx, ctx.riemann.native]], [shear, [enc.shear.encctx, enc.shear.conv]], [tg, [enc.tg.encctx, enc.tg.conv]]]
+    desc: "best patch-graph error / conv error at equal bits (< 1: patch graph better): {d[0]} / {d[1]}"
+    units: "ratio"
+    expr: "a / b"
+    from: {a: "{d[0]}", b: "{d[1]}"}
+    fmt: ".2f"
+  head.cone.ratio:
+    desc: "Cone n16: patch graph / budget-matched tiled grid route (< 1: patch graph better)"
+    units: "ratio"
+    expr: "a / b"
+    from: {a: sweep.n16.gnn, b: sweep.n16.tiled}
+    fmt: ".2f"
+  head.crm.ratio_leafmean:
+    desc: "NASA-CRM: best patch graph / exact patch means"
+    units: "ratio"
+    expr: "a / b"
+    from: {a: ctx.crm.ft, b: pc.crm.leafmean}
+    fmt: ".2f"
+  head.ctx_steps_riemann:
+    desc: "RiemannCurved context-decoder training steps (frozen run)"
+    units: "steps"
+    json: renders/context_decoder/CtxDec_riemann_p4/context_decoder_riemann.json
+    key: [riemann, step]
+    fmt: ","
+
+  # ─────────────────────────────── 3D error-field analysis ───────────────────────────────
+  err.{s}.{m}.{q}:
+    expand:
+      s: [[shear_t4, shear_m3577_t4], [tg_t50, tg_m9820_t50], [tg_t20, tg_m9820_t20]]
+      m: [conv, encctx]
+      q: [[pooled, pooled], [ke, ke_rel], [om, om_rel2], [omtop, om_top10], [ketop, ke_top10]]
+    desc: "Error fields {s}, {m}: {q} (pooled rel-L1 %; ke_rel = KE rel-L1 %; om_rel2 = vorticity rel-L2 %; *_top10 = share of the error in the top-10% voxels)"
+    units: "%"
+    json: renders/error_fields_3d/error_fields_stats.json
+    key: ["{s}", methods, "{m}", "{q}"]
+    tags: [one_sample]
+  err.{s}.band_net.{b}:
+    expand:
+      s: [[shear_t4, shear_m3577_t4], [tg_t50, tg_m9820_t50], [tg_t20, tg_m9820_t20]]
+      b: [["0", 0], ["1", 1], ["2", 2], ["3", 3], ["4", 4]]
+    desc: "Error fields {s}: share of the conv - encctx error-energy difference in spectral band {b}"
+    units: "%"
+    json: renders/error_fields_3d/error_fields_stats.json
+    key: ["{s}", band_share_of_net_gain, "{b}"]
+    fmt: ".1f"
+  err.{s}.band_ratio.{b}:
+    expand:
+      s: [[shear_t4, shear_m3577_t4], [tg_t50, tg_m9820_t50], [tg_t20, tg_m9820_t20]]
+      b: [["0", 0], ["1", 1], ["2", 2], ["3", 3], ["4", 4]]
+    desc: "Error fields {s}: conv / encctx error energy in band {b}"
+    units: "ratio"
+    json: renders/error_fields_3d/error_fields_stats.json
+    key: ["{s}", band_ratio_conv_over_encctx, "{b}"]
+  err.{s}.bands:
+    expand:
+      s: [[shear_t4, shear_m3577_t4], [tg_t50, tg_m9820_t50], [tg_t20, tg_m9820_t20]]
+    desc: "Error fields {s}: band labels"
+    units: "labels"
+    json: renders/error_fields_3d/error_fields_stats.json
+    key: ["{s}", bands]
+    fmt: s
+
+  # ─────────────────────────────── adaptive refinement simulation (Cone) ───────────────────────────────
+  ref.{set}.uniform.{lv}:
+    expand:
+      set: [[zs16, zeroshot16], [perlevel, perlevel]]
+      lv: [["3", "3%"], ["2", "2%"], ["1p5", "1.5%"]]
+    desc: "Refinement ({set}): uniform-partition rate to reach {lv} (interpolated)"
+    units: "tokens / item"
+    json: renders/adaptive_refinement_sim/summary.json
+    key: [sets, "{set}", tokens_to_reach, "{lv}", uniform, tokens_interp]
+    fmt: ",.0f"
+    tags: [simulation]
+  ref.{set}.{s}.{lv}:
+    expand:
+      set: [[zs16, zeroshot16], [perlevel, perlevel]]
+      s: [greedy, maxerr, thrD, grad_h, bfos]
+      lv: [["3", "3%"], ["2", "2%"], ["1p5", "1.5%"]]
+    desc: "Refinement ({set}): rate of strategy {s} to reach {lv}, relative to uniform"
+    units: "x uniform rate"
+    json: renders/adaptive_refinement_sim/summary.json
+    key: [sets, "{set}", tokens_to_reach, "{lv}", "{s}", vs_uniform]
+    tags: [simulation, fixed_rate]
+  ref.{set}.err.{s}:
+    expand:
+      set: [[zs16, zeroshot16], [perlevel, perlevel], [coarsest, perlevel_coarsest]]
+      s: [uniform, greedy, maxerr, thrD, grad_h, bfos]
+    desc: "Refinement ({set}): error at the n128 budget, strategy {s}"
+    units: "rel-L1 %"
+    json: renders/adaptive_refinement_sim/summary.json
+    key: [sets, "{set}", error_at_budget_pct, n128, "{s}"]
+    tags: [simulation]
+  ref.budget:
+    desc: "Refinement: the n128 budget (rate per item)"
+    units: "tokens / item"
+    json: renders/adaptive_refinement_sim/summary.json
+    key: [sets, zeroshot16, error_at_budget_pct, n128, budget_rate_per_item]
+    fmt: ",.0f"
+
+  # ─────────────────────────────── zero-shot transfer ───────────────────────────────
+  zs.cont.riemann.{m}:
+    expand:
+      m: [[datafree, "data-free"], [shear, "trained on shear"]]
+    desc: "Continuous patch GNN ({m}) applied zero-shot to RiemannCurved rho (1 snapshot)"
+    units: "rel-L1 %"
+    log: zspc_15275251.out
+    regex: '^\[riemann\] GNN {m}\s+rel-L1\s+([0-9.]+)%'
+    tags: [continuous, one_sample]
+  zs.cont.cone.{m}:
+    expand:
+      m: [[datafree, "data-free"], [shear, "trained on shear"]]
+    desc: "Continuous patch GNN ({m}) applied zero-shot to Cone rho (1 snapshot, dedup nodes)"
+    units: "rel-L1 %"
+    log: zspc_15275251.out
+    regex: '^\[cone\] GNN {m}\s+rel-L1\s+([0-9.]+)%'
+    tags: [continuous, one_sample]
+  zs.cont.crm.{m}:
+    expand:
+      m: [[datafree, "data-free"], [shear, "trained on shear"]]
+    desc: "Continuous patch GNN ({m}) applied zero-shot to NASA-CRM Cp (1 case, n_max 16)"
+    units: "rel-L1 %"
+    log: zspc_15273680.out
+    regex: '^\[crm\] GNN {m}\s+rel-L1\s+([0-9.]+)%'
+    tags: [continuous, one_sample]
+  zs.cont.{d}.tokens:
+    expand:
+      d: [[riemann, [zspc_15275251.out, '^\[riemann\] ([0-9,]+) tokens']], [cone, [zspc_15275251.out, '^\[cone\] step 40: [0-9,]+ points -> ([0-9,]+) tokens']],
+          [crm, [zspc_15273680.out, '^\[crm\] test_Sample001\.h5: [0-9,]+ points -> ([0-9,]+) tokens']]]
+    desc: "Continuous zero-shot run: tokens ({d[0]})"
+    units: "tokens"
+    log: "{d[0]}"
+    regex: "{d[1]}"
+    fmt: ","
+  zs.3d.{r}:
+    expand:
+      r: [[conv, "conv 2x quant (in-domain)"], [shear_gnn, "shear GNN 2^3 local (in-domain)"], [local_direct, "Riemann local GNN, direct 3D 2^3"],
+          [ctx_direct, "Riemann ctx+ft, direct 3D 2^3"], [ctx_slices, "Riemann ctx+ft, z-slices 4x4"], [local_slices, "Riemann local GNN, z-slices 4x4"],
+          [mixer_off, "ctx direct 3D, mixer OFF"], [block_means, "oracle: true 2^3 block means (unquantized)"]]
+    desc: "2D RiemannCurved model on 3D shear (8 test members x t 0,2,4; pooled over u, v, w): {r}"
+    units: "rel-L1 %"
+    json: renders/zeroshot_shear3d/table_direct3d.json
+    key: [test, "{r}", rel, 4]
+    tags: [eval_subset]
+  zs.3d.{r}.tokens:
+    expand:
+      r: [[ctx_direct, "Riemann ctx+ft, direct 3D 2^3"], [ctx_slices, "Riemann ctx+ft, z-slices 4x4"]]
+    desc: "2D model on 3D shear: tokens per field, {r}"
+    units: "tokens / field"
+    json: renders/zeroshot_shear3d/table_direct3d.json
+    key: [test, "{r}", ntok]
+    fmt: ","
+
+  # ─────────────────────────────── model sizes of the compared runs ───────────────────────────────
+  params.{d}.{q}:
+    expand:
+      d: [[riemann, CtxDec_riemann_p4_encctx], [shear, CtxDec_shear_p2_encctx_lr1e4], [tg, CtxDec_tg_p2_encctx]]
+      q: [[encoder, n_params_encoder], [enc_ctx, n_params_enc_ctx], [decoder, n_params_decoder]]
+    desc: "{d} encoder-context model: {q} parameters"
+    units: "parameters"
+    json: renders/context_decoder/{d}/config.json
+    key: ["{q}"]
+    fmt: ","
+  params.{d}.total:
+    expand:
+      d: [riemann, shear, tg]
+    desc: "{d} encoder-context model: encoder + encoder-context module + context decoder"
+    units: "parameters"
+    expr: "a + b + c"
+    from: {a: "params.{d}.encoder", b: "params.{d}.enc_ctx", c: "params.{d}.decoder"}
+    fmt: ","
+  enc.riemann.wide_dec_params:
+    desc: "RiemannCurved wide context decoder: parameters"
+    units: "parameters"
+    json: renders/context_decoder/CtxDec_riemann_p4_wide/config.json
+    key: [n_params_decoder]
+    fmt: ","
+  enc.riemann.wide_ratio:
+    desc: "Wide / standard context-decoder parameters"
+    units: "x"
+    expr: "a / b"
+    from: {a: enc.riemann.wide_dec_params, b: setup.params.patch.ctx_decoder}
+    fmt: ".1f"
+  enc.riemann.bigenc_enc_params:
+    desc: "RiemannCurved bigger-encoder tokenizer: encoder parameters"
+    units: "parameters"
+    json: renders/context_decoder/CtxDec_riemann_p4_bigenc_ftenc/config.json
+    key: [n_params_encoder]
+    fmt: ","
+  ctx.shear.pou_blended.{ov}:
+    expand:
+      ov: [["ov10", "1.0"], ["ov05", "0.5"]]
+    desc: "shear 3D: share of voxel centres with an active PoU blend at overlap {ov}"
+    units: "fraction"
+    json: renders/context_decoder/CtxDec3D_compare_shear/eval3d_shear_frozen_ft_frozen_ov05.json
+    key: [pou, "{ov}", frac_blended]
+    fmt: ".3f"
+  sweep.n512_note:
+    desc: "Cone sweep: training-budget note for n512"
+    units: "text"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [meta, train_point_slots_note]
+    fmt: s
+  enc.window.{d}.subset:
+    expand:
+      d: [[shear, CtxDec3D_encctx_compare_lr1e4_shear], [tg, CtxDec3D_encctx_compare4_tg]]
+    desc: "members x times of the message-ablation diagnostic ({d})"
+    units: "text"
+    log: renders/context_decoder/{d}/window_gap.txt
+    regex: 'x test members (\[[0-9, ]+\] x t \[[0-9, ]+\])'
+    fmt: s
+
+  # ─────────────────────────────── quantizer capacity (from the token checks) ───────────────────────────────
+  setup.fsq_L.{i}:
+    expand:
+      i: [["0", 0], ["1", 1], ["2", 2], ["3", 3], ["4", 4], ["5", 5], ["6", 6], ["7", 7]]
+    desc: "Morphology FSQ level {i}"
+    units: "levels"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [token_checks, encctx1e4, fsq_L, "{i}"]
+    fmt: ","
+  setup.morph_codes:
+    desc: "Morphology codebook size (product of the FSQ levels)"
+    units: "codes"
+    expr: "a * b * c * d * e * f * g * h"
+    from: {a: setup.fsq_L.0, b: setup.fsq_L.1, c: setup.fsq_L.2, d: setup.fsq_L.3, e: setup.fsq_L.4, f: setup.fsq_L.5, g: setup.fsq_L.6, h: setup.fsq_L.7}
+    fmt: ","
+  setup.morph_bits:
+    desc: "Morphology code capacity"
+    units: "bits"
+    expr: "log2(a)"
+    from: {a: setup.morph_codes}
+  setup.amp_bits:
+    desc: "Amplitude code capacity"
+    units: "bits"
+    expr: "log2(a)"
+    from: {a: setup.amp_levels}
+  setup.params.diff.{d}:
+    expand:
+      d: [shear, tg]
+    desc: "Relative difference of the {d} encoder-context model's parameter count from the RiemannCurved one"
+    units: "%"
+    expr: "100 * abs(a - b) / b"
+    from: {a: "params.{d}.total", b: params.riemann.total}
+    fmt: ".1f"
+
+  # ─────────────────────────────── derived numbers used in the prose (ratios, gaps, ranges) ───────────────────────────────
+  sweep.{n}.tiled_over_gnn:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: tiled grid route error / patch graph error"
+    units: "x"
+    expr: "a / b"
+    from: {a: "sweep.{n}.tiled", b: "sweep.{n}.gnn"}
+    fmt: ".1f"
+  sweep.tiled_over_gnn.{f}:
+    expand:
+      f: [min, max]
+    desc: "Cone sweep: {f} over n_max of tiled grid route error / patch graph error"
+    units: "x"
+    expr: "{f}(a, b, c, d, e, g)"
+    from: {a: sweep.n16.tiled_over_gnn, b: sweep.n32.tiled_over_gnn, c: sweep.n64.tiled_over_gnn, d: sweep.n128.tiled_over_gnn, e: sweep.n256.tiled_over_gnn, g: sweep.n512.tiled_over_gnn}
+    fmt: ".1f"
+  sweep.{n}.tiled_over_leafmean:
+    expand:
+      n: [n16, n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: tiled grid route error / exact patch means error"
+    units: "x"
+    expr: "a / b"
+    from: {a: "sweep.{n}.tiled", b: "sweep.{n}.leafmean"}
+    fmt: ".1f"
+  sweep.tiled_over_leafmean.{f}:
+    expand:
+      f: [min, max]
+    desc: "Cone sweep: {f} over n_max 16-256 of tiled grid route error / exact patch means error"
+    units: "x"
+    expr: "{f}(a, b, c, d, e)"
+    from: {a: sweep.n16.tiled_over_leafmean, b: sweep.n32.tiled_over_leafmean, c: sweep.n64.tiled_over_leafmean, d: sweep.n128.tiled_over_leafmean, e: sweep.n256.tiled_over_leafmean}
+    fmt: ".1f"
+  sweep.{n}.zeroshot_over_gnn:
+    expand:
+      n: [n32, n64, n128, n256, n512]
+    desc: "Cone sweep {n}: n_max-16 model applied zero-shot / model trained at {n}"
+    units: "x"
+    expr: "a / b"
+    from: {a: "sweep.{n}.zeroshot", b: "sweep.{n}.gnn"}
+    fmt: ".1f"
+  sweep.zeroshot_over_gnn.{f}:
+    expand:
+      f: [min, max]
+    desc: "Cone sweep: {f} over n_max 32-512 of zero-shot n_max-16 model / per-size model"
+    units: "x"
+    expr: "{f}(a, b, c, d, e)"
+    from: {a: sweep.n32.zeroshot_over_gnn, b: sweep.n64.zeroshot_over_gnn, c: sweep.n128.zeroshot_over_gnn, d: sweep.n256.zeroshot_over_gnn, e: sweep.n512.zeroshot_over_gnn}
+    fmt: ".1f"
+  sweep.single_grid_tokens:
+    desc: "Cone: tokens of the single 128^2 grid route (mean over items)"
+    units: "tokens / field"
+    json: renders/cone_patch_sweep/cone_patch_sweep.json
+    key: [single_grid, tokens, mean]
+    fmt: ",.0f"
+  proj.single_tokens:
+    desc: "Cone item 639: tokens of the single 128^2 grid"
+    units: "tokens / field"
+    json: renders/tok_pointclouds/cone_grid_projection_rho.json
+    key: [single, tokens]
+    fmt: ","
+  proj.n_points:
+    desc: "Cone item 639: points (dedup nodes)"
+    units: "points"
+    json: renders/tok_pointclouds/cone_grid_projection_rho.json
+    key: [n_points]
+    fmt: ","
+  ctx.riemann.drop.{r}:
+    expand:
+      r: [[frozen, ctx.riemann.frozen], [ft, ctx.riemann.ft]]
+    desc: "RiemannCurved: error reduction of the context decoder ({r}) relative to the patch-local decoder"
+    units: "%"
+    expr: "100 * (1 - b / a)"
+    from: {a: ctx.riemann.local, b: "{r}"}
+    fmt: ".0f"
+  ctx.cone.{n}.drop:
+    expand:
+      n: [n16, n128, n256]
+    desc: "Cone {n}: error reduction of the context decoder (frozen tokens) relative to the patch-local decoder"
+    units: "%"
+    expr: "100 * (1 - b / a)"
+    from: {a: "ctx.cone.{n}.local", b: "ctx.cone.{n}.frozen"}
+    fmt: ".0f"
+  enc.{d}.gain:
+    expand:
+      d: [riemann, shear, tg]
+    desc: "{d}: steps-matched control minus encoder context"
+    units: "rel-L1 points"
+    expr: "a - b"
+    from: {a: "enc.{d}.control", b: "enc.{d}.encctx"}
+  enc.riemann.wide_gain.{r}:
+    expand:
+      r: [[frozen, [ctx.riemann.frozen, enc.riemann.wide_frozen]], [ft, [ctx.riemann.ft, enc.riemann.wide_ft]]]
+    desc: "RiemannCurved: standard minus wide context decoder ({r})"
+    units: "rel-L1 points"
+    expr: "a - b"
+    from: {a: "{r[0]}", b: "{r[1]}"}
+  enc.riemann.arm_steps.{arm}:
+    expand:
+      arm: [[control, CtxDec_riemann_p4_ftenc_cont], [nomsg, CtxDec_riemann_p4_encctx_nomsg], [encctx, CtxDec_riemann_p4_encctx]]
+    desc: "RiemannCurved {arm} arm: training steps from the ft checkpoint (run config)"
+    units: "steps"
+    json: renders/context_decoder/{arm}/config.json
+    key: [args, steps]
+    fmt: ","
+  enc.shear.arm_last_step.{arm}:
+    expand:
+      arm: [[control, control], [nomsg, nomsg1e4], [encctx, encctx1e4]]
+    desc: "shear {arm} arm (enc-ctx lr 1e-4 comparison): last step index after the ft init"
+    units: "steps"
+    json: renders/context_decoder/CtxDec3D_encctx_compare_lr1e4_shear/eval3d_shear_ft_control_nomsg1e4_encctx1e4.json
+    key: [ctx, {label: "{arm}"}, step]
+    fmt: ","
+  enc.tg.arm_last_step.{arm}:
+    expand:
+      arm: [control, nomsg, encctx]
+    desc: "Taylor-Green {arm} arm: last step index after the ft init"
+    units: "steps"
+    json: renders/context_decoder/CtxDec3D_encctx_compare4_tg/eval3d_tg_ft_control_nomsg_encctx.json
+    key: [ctx, {label: "{arm}"}, step]
+    fmt: ","
+  enc.{d}.arm_steps.{arm}:
+    expand:
+      d: [shear, tg]
+      arm: [control, nomsg, encctx]
+    desc: "{d} {arm} arm: training steps from the ft checkpoint (last step index + 1)"
+    units: "steps"
+    expr: "a + 1"
+    from: {a: "enc.{d}.arm_last_step.{arm}"}
+    fmt: ","
+  err.shear_t4.band_net_hi:
+    desc: "Error fields shear t4: share of the conv - encctx error-energy difference in the bands above the token Nyquist (bands 3 + 4)"
+    units: "%"
+    expr: "a + b"
+    from: {a: err.shear_t4.band_net.3, b: err.shear_t4.band_net.4}
+    fmt: ".0f"
+  err.tg_t20.band_ratio_hi.{f}:
+    expand:
+      f: [min, max]
+    desc: "Error fields TG t20: {f} over bands 1-4 (k >= 3) of conv / encctx error energy"
+    units: "ratio"
+    expr: "{f}(a, b, c, d)"
+    from: {a: err.tg_t20.band_ratio.1, b: err.tg_t20.band_ratio.2, c: err.tg_t20.band_ratio.3, d: err.tg_t20.band_ratio.4}
+  ref.zs16.greedy.{f}:
+    expand:
+      f: [min, max]
+    desc: "Refinement (one model at every size): {f} over 1.5 / 2 / 3% of the greedy rate relative to uniform"
+    units: "x uniform rate"
+    expr: "{f}(a, b, c)"
+    from: {a: ref.zs16.greedy.3, b: ref.zs16.greedy.2, c: ref.zs16.greedy.1p5}
+  ref.zs16.errdriven.{f}:
+    expand:
+      f: [min, max]
+    desc: "Refinement (one model at every size): {f} over 1.5 / 2 / 3% and the error-driven rules (greedy, largest error first, threshold, optimal pruning) of the rate relative to uniform"
+    units: "x uniform rate"
+    expr: "{f}(a1, a2, a3, b1, b2, b3, c1, c2, c3, d1, d2, d3)"
+    from: {a1: ref.zs16.greedy.3, a2: ref.zs16.greedy.2, a3: ref.zs16.greedy.1p5, b1: ref.zs16.maxerr.3, b2: ref.zs16.maxerr.2, b3: ref.zs16.maxerr.1p5,
+           c1: ref.zs16.thrD.3, c2: ref.zs16.thrD.2, c3: ref.zs16.thrD.1p5, d1: ref.zs16.bfos.3, d2: ref.zs16.bfos.2, d3: ref.zs16.bfos.1p5}
+  ref.zs16.gradh_extra.{lv}:
+    expand:
+      lv: ["3", "2", "1p5"]
+    desc: "Refinement (one model at every size): extra rate of the gradient rule over greedy at level {lv}"
+    units: "%"
+    expr: "100 * (a / b - 1)"
+    from: {a: "ref.zs16.grad_h.{lv}", b: "ref.zs16.greedy.{lv}"}
+    fmt: ".1f"
+  ref.zs16.gradh_extra.{f}:
+    expand:
+      f: [min, max]
+    desc: "Refinement (one model at every size): {f} over levels of the gradient rule's extra rate over greedy"
+    units: "%"
+    expr: "{f}(a, b, c)"
+    from: {a: ref.zs16.gradh_extra.3, b: ref.zs16.gradh_extra.2, c: ref.zs16.gradh_extra.1p5}
+    fmt: ".0f"
+
+  joint.plan_ppt_mesh:
+    desc: "Joint plan: estimated points per token of meshes and surfaces at n_max 32"
+    units: "points / token"
+    log: ${scratch}/agent_notes/joint_proposal_recovered.md
+    regex: 'surfaces are 2D manifolds\): n_max 32, about ([0-9.]+) points/token'
+    fmt: "g"
+
+  # ─────────────────────────────── speed ───────────────────────────────
+  # Benchmark v2 (renders/speed_benchmark/v2/, job 15687247; reviewed: agent_notes/bench-review.md). v1 timings are never
+  # used. All v2 entries below read speed_summary.json (written by scripts/joint/speed_report_v2.py from raw_v2.json);
+  # the per-batch table, the full table and the node-spread range are registered by the report at run time from the
+  # same files (speed.pb.*, speed.v2.*, speed.spread.*), with the same provenance records.
+  speed.env.{k}:
+    expand:
+      k: [job, node, gpu, torch, cuda, start]
+    desc: "Speed benchmark v2 environment: {k}"
+    units: ""
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [env, "{k}"]
+    fmt: s
+  speed.spread.env.{k}:
+    expand:
+      k: [job, node]
+    desc: "Speed benchmark v2, second-node batch-1 run: {k}"
+    units: ""
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [spread, 0, env, "{k}"]
+    fmt: s
+  speed.tok.{c}:
+    expand:
+      c: [[riemann, CtxDec_riemann_p4_encctx], [tg, CtxDec_tg_p2_encctx], [shear, CtxDec_shear_p2_encctx_lr1e4]]
+    desc: "Speed v2: tokens per field ({c})"
+    units: "tokens / field"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{c}", prec: bf16}, tokens_per_field_B1]
+    fmt: ","
+  # Headline pairs (the benchmark's pairing, speed_table.txt section 0): conv = current code (fixed attention),
+  # gnn = the case's encoder-context patch graph, conv_old = the pre-fix attention swapped in at run time.
+  speed.hl.{c}.{s}.{m}:
+    expand:
+      c: [riemann, tg, shear]
+      s: [[b1_enc, b1_enc_ms], [b1_dec, b1_dec_ms], [best_enc, best_enc_ms_per_field], [best_dec, best_dec_ms_per_field]]
+      m: [conv, gnn, conv_old]
+    desc: "Speed v2, {c}, bf16: {s} of {m} (ms per call at B=1; ms per field at the batch with the highest throughput)"
+    units: "ms"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [headline, "{c}", bf16, "{s}", "{m}"]
+  speed.hl.{c}.{s}.{m}_B:
+    expand:
+      c: [riemann, tg, shear]
+      s: [[best_enc, best_enc_ms_per_field], [best_dec, best_dec_ms_per_field]]
+      m: [conv, gnn, conv_old]
+    desc: "Speed v2, {c}, bf16: batch size of {s} for {m}"
+    units: "fields / batch"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [headline, "{c}", bf16, "{s}", "{m}_B"]
+  speed.hl.{c}.{s}.{r}:
+    expand:
+      c: [riemann, tg, shear]
+      s: [b1_enc, b1_dec, best_enc, best_dec]
+      r: [[conv_x, [g, c]], [gnn_x, [c, g]]]
+    desc: "Speed v2, {c}, bf16, {s}: time ratio {r[0]} / {r[1]} (c = conv, g = GNN; > 1: the denominator is faster)"
+    units: "×"
+    expr: "{r[0]} / {r[1]}"
+    from: {c: "speed.hl.{c}.{s}.conv", g: "speed.hl.{c}.{s}.gnn"}
+  speed.hl.{c}.{s}.{o}:
+    expand:
+      c: [riemann, tg, shear]
+      s: [b1_enc, b1_dec, best_enc, best_dec]
+      o: [[old_conv_x, [g, o]], [old_gnn_x, [o, g]]]
+    desc: "Speed v2, {c}, bf16, {s}: time ratio {o[0]} / {o[1]} (g = GNN, o = conv with the old attention; > 1: the denominator is faster)"
+    units: "×"
+    expr: "{o[0]} / {o[1]}"
+    from: {g: "speed.hl.{c}.{s}.gnn", o: "speed.hl.{c}.{s}.conv_old"}
+  speed.tf32.{c}.{s}.{m}:
+    expand:
+      c: [tg, shear]
+      s: [[b1_enc, b1_enc_ms], [b1_dec, b1_dec_ms]]
+      m: [conv, gnn]
+    desc: "Speed v2, {c}, tf32 (TF32 matmuls too): {s} of {m}, B=1"
+    units: "ms"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [headline, "{c}", tf32, "{s}", "{m}"]
+  speed.tf32.{c}.{s}.{r}:
+    expand:
+      c: [tg, shear]
+      s: [b1_enc, b1_dec]
+      r: [[conv_x, [g, c]], [gnn_x, [c, g]]]
+    desc: "Speed v2, {c}, tf32, {s}: time ratio {r[0]} / {r[1]} (c = conv, g = GNN)"
+    units: "×"
+    expr: "{r[0]} / {r[1]}"
+    from: {c: "speed.tf32.{c}.{s}.conv", g: "speed.tf32.{c}.{s}.gnn"}
+  speed.spread.hl.{c}.{s}:
+    expand:
+      c: [riemann, tg, shear]
+      s: [[enc, gnn_over_conv_enc], [dec, gnn_over_conv_dec]]
+    desc: "Speed v2, second node ({c}, bf16, B=1): GNN time / conv time"
+    units: "ratio"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [spread, 0, headline_b1, {case: "{c}", prec: bf16}, "{s}"]
+  speed.spread.hl.{c}.{s}.{r}:
+    expand:
+      c: [riemann, tg, shear]
+      s: [enc, dec]
+      r: [[conv_x, "a"], [gnn_x, "1 / a"]]
+    desc: "Speed v2, second node ({c}, bf16, B=1, {s}): speed-up, {r}"
+    units: "×"
+    expr: "{r}"
+    from: {a: "speed.spread.hl.{c}.{s}"}
+
+  # Attention fix, conv inference (bf16, B=1): the current code vs the pre-fix forward, same job.
+  speed.attn.{m}.{a}.{q}:
+    expand:
+      m: [[conv2x, "conv 2x (Phaedra_IEUShear_2x)"], [convtg16, "conv tg16 (Phaedra_TG_16cubed)"], [native2d, "native 2D Phaedra (conv)"]]
+      a: [[fixed, ""], [old, " [old attn]"]]
+      q: [[enc_ms, [enc_ms, ".2f"]], [dec_ms, [dec_ms, ".2f"]], [enc_mib, [enc_mem_mib, ",.0f"]], [dec_mib, [dec_mem_mib, ",.0f"]]]
+    desc: "Speed v2, {m}{a}, bf16, B=1: {q[0]}"
+    units: "ms or MiB (working memory of the call)"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}{a}", prec: bf16}, b1, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.attn.{m}.{q}.x:
+    expand:
+      m: [conv2x, convtg16, native2d]
+      q: [enc_ms, dec_ms, enc_mib, dec_mib]
+    desc: "Attention fix, {m}, bf16, B=1: old / fixed ({q}; > 1: the fix is faster or uses less memory)"
+    units: "×"
+    expr: "o / f"
+    from: {o: "speed.attn.{m}.old.{q}", f: "speed.attn.{m}.fixed.{q}"}
+  speed.attn.{m}.{s}.x:
+    expand:
+      m: [[conv2x, shear], [convtg16, tg], [native2d, riemann]]
+      s: [best_enc, best_dec]
+    desc: "Attention fix, {m}, bf16: old / fixed time per field at each version's best batch ({s})"
+    units: "×"
+    expr: "o / f"
+    from: {o: "speed.hl.{m}.{s}.conv_old", f: "speed.hl.{m}.{s}.conv"}
+  speed.attn.native2d.fp32.{s}.x:
+    expand:
+      s: [b1_enc, b1_dec]
+    desc: "Attention fix, native 2D Phaedra, fp32, B=1: old / fixed time ({s}; < 1: the change is slower)"
+    units: "×"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [headline, riemann, fp32, old_over_fixed, "{s}"]
+  speed.attn.eq.{m}.{q}:
+    expand:
+      m: [[conv2x, "conv 2x (Phaedra_IEUShear_2x)"], [convtg16, "conv tg16 (Phaedra_TG_16cubed)"]]
+      q: [[tok, [tok_agree_both, ".5f"]], [rel_fixed, [relL1_fixed, ".4f"]], [rel_old, [relL1_old, ".4f"]]]
+    desc: "Attention fix, {m}, fp32, B=1: fixed vs old path, {q[0]} (token agreement share; field rel-L1 %)"
+    units: "share or rel-L1 %"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [attention, equiv, {runner: "{m}", prec: fp32, B: 1}, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.attn.eq.{m}.tok_pct:
+    expand:
+      m: [conv2x, convtg16]
+    desc: "Attention fix, {m}, fp32, B=1: tokens identical between the fixed and the old path"
+    units: "%"
+    expr: "100 * a"
+    from: {a: "speed.attn.eq.{m}.tok"}
+  speed.attn.head_dim.{q}:
+    expand:
+      q: [[flash_max, 1], [native2d, 2]]
+    desc: "SDPA warning in the v2 job's stderr on the native 2D Phaedra attention: flash attention's head-dim limit / the 2D model's head dim ({q})"
+    units: "channels"
+    log: ${scratch}/speed_bench/v2/logs/tokspeed_v2_15687247.err
+    regex: 'Flash attention requires q,k,v to have the same last dimension and to be less than or equal to (\d+)\. Got Query\.size\(-1\): (\d+)'
+    group: "{q}"
+    fmt: ".0f"
+  # Attention fix, conv training step (fwd + bwd + optimizer step, bf16 autocast, the config's per-GPU batch).
+  speed.train.{m}.{q}:
+    expand:
+      m: [[native2d, "native 2D Phaedra AE_FSQ_4x4"], [conv2x, "conv 2x shear (model_ae_phaedra_3d_2x_ieushear)"],
+          [conv16, "conv 16^3 shear (model_ae_phaedra_3d_16cubed_A)"], [convtg16, "conv tg16 (model_ae_phaedra_3d_tg_16cubed)"]]
+      q: [[B, [B, ","]], [x, [step_speedup, ".2f"]]]
+    desc: "Training step, {m}: {q[0]} (step_speedup = old / fixed step time; < 1: the fix is slower)"
+    units: "fields / batch or ×"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [train, {model: "{m}"}, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.train.{m}.{a}.{q}:
+    expand:
+      m: [[native2d, "native 2D Phaedra AE_FSQ_4x4"], [conv2x, "conv 2x shear (model_ae_phaedra_3d_2x_ieushear)"],
+          [conv16, "conv 16^3 shear (model_ae_phaedra_3d_16cubed_A)"], [convtg16, "conv tg16 (model_ae_phaedra_3d_tg_16cubed)"]]
+      a: [fixed, old]
+      q: [[step_s, fwd_bwd_step_s], [peak_mib, fwd_bwd_mem_peak_mib]]
+    desc: "Training step, {m}, {a} attention: {q} (peak = max allocated during fwd + bwd, before the optimizer state exists)"
+    units: "s or MiB"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [train, {model: "{m}"}, "{a}", "{q}"]
+    fmt: ".4f"
+  speed.train.{m}.{a}.{u}:
+    expand:
+      m: [native2d, conv2x, conv16, convtg16]
+      a: [fixed, old]
+      u: [[step_ms, [step_s, "1000 * v", ".1f"]], [peak_gib, [peak_mib, "v / 1024", ".2f"]]]
+    desc: "Training step, {m}, {a} attention: {u[0]} converted ({u[1]})"
+    units: "ms or GiB"
+    expr: "{u[1]}"
+    from: {v: "speed.train.{m}.{a}.{u[0]}"}
+    fmt: "{u[2]}"
+  # Code state behind the attention numbers (checked by the report at build time, see speed.code_state below).
+
+  # Meshes and surfaces (GNN only; no conv tokenizer runs on a mesh). Throughput in tokens/s and points/s: the
+  # best batch is picked by those, and its fields/s mixes items of different sizes (the rows' 'note').
+  speed.mesh.{m}.{q}:
+    expand:
+      m: [[cone16, CtxDec_cone], [cone128, CtxDec_cone_n128], [nasa, CtxDec_nasa_crm_ftenc]]
+      q: [[tok, [tokens_per_field_B1, ","]], [pts, [points_per_field_B1, ","]], [note, [note, s]]]
+    desc: "Speed v2, {m}, bf16: {q[0]} (B=1 = one field of the first test item)"
+    units: ""
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}", prec: bf16}, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.mesh.{m}.b1_{q}:
+    expand:
+      m: [[cone16, CtxDec_cone], [cone128, CtxDec_cone_n128], [nasa, CtxDec_nasa_crm_ftenc]]
+      q: [enc_ms, dec_ms]
+    desc: "Speed v2, {m}, bf16, B=1: {q}"
+    units: "ms"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}", prec: bf16}, b1, "{q}"]
+  speed.mesh.{m}.{g}_{q}:
+    expand:
+      m: [[cone16, CtxDec_cone], [cone128, CtxDec_cone_n128], [nasa, CtxDec_nasa_crm_ftenc]]
+      g: [[enc, best_enc], [dec, best_dec]]
+      q: [[B, [B, ","]], [fps, [samples_per_s, ".1f"]]]
+    desc: "Speed v2, {m}, bf16, {g}: {q[0]} at the best batch"
+    units: "fields / batch or fields / s"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}", prec: bf16}, "{g}", "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.mesh.{m}.enc_tps:
+    expand:
+      m: [[cone16, CtxDec_cone], [cone128, CtxDec_cone_n128], [nasa, CtxDec_nasa_crm_ftenc]]
+    desc: "Speed v2, {m}, bf16: encode tokens / s at the best batch"
+    units: "tokens / s"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}", prec: bf16}, best_enc, tokens_per_s]
+    fmt: ",.0f"
+  speed.mesh.{m}.dec_pps:
+    expand:
+      m: [[cone16, CtxDec_cone], [cone128, CtxDec_cone_n128], [nasa, CtxDec_nasa_crm_ftenc]]
+    desc: "Speed v2, {m}, bf16: decode points / s at the best batch"
+    units: "points / s"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [rows, {model: "{m}", prec: bf16}, best_dec, points_per_s]
+    fmt: ",.0f"
+  speed.mesh.{m}.{q}_scaled:
+    expand:
+      m: [cone16, cone128, nasa]
+      q: [[enc_tps, [enc_tps, "v / 1000", ".0f"]], [dec_pps, [dec_pps, "v / 1000000", ".2f"]]]
+    desc: "Speed v2, {m}: {q[0]} in thousands (tokens / s) or millions (points / s)"
+    units: "k tokens / s or M points / s"
+    expr: "{q[1]}"
+    from: {v: "speed.mesh.{m}.{q[0]}"}
+    fmt: "{q[2]}"
+  speed.mesh.{m}.b1_fps:
+    expand:
+      m: [cone16, cone128, nasa]
+    desc: "Speed v2, {m}, bf16: encode fields / s at B=1 (1000 / encode ms)"
+    units: "fields / s"
+    expr: "1000 / a"
+    from: {a: "speed.mesh.{m}.b1_enc_ms"}
+    fmt: ".1f"
+  speed.conegrid.{n}.{q}:
+    expand:
+      n: [cone16, cone128]
+      q: [[grid_s, [mean_grid_s, ".3f"]], [gnn8_s, [mean_gnn_nthr_s, ".3f"]], [gnn1_s, [mean_gnn_1thr_s, ".3f"]], [x8, [ratio_nthr, ".2f"]], [x1, [ratio_1thr, ".2f"]]]
+    desc: "Cone CPU per item ({n}), same 4 test items: conv grid route interpolation vs GNN geometry, {q[0]}"
+    units: "s or ×"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [ranges, "{n}_grid_over_gnn_geometry", "{q[0]}"]
+    fmt: "{q[1]}"
+  # Cached PoU pairs (joint-cache sidecars): per-item CPU geometry, live vs cached.
+  speed.pou.cone.{i}.{q}:
+    expand:
+      i: [0, 91, 183, 274]
+      q: [[live, [live_geometry_s, ".3f"]], [warm, [cached_warm_s, ".3f"]], [cold, [cached_cold_s, ".3f"]], [dec_diff, [decode_cached_vs_live_max_abs_fp32, ".1e"]]]
+    desc: "Cached PoU, CtxDec_cone, Cone test item {i}: {q[0]}"
+    units: "s (dec_diff: max abs difference of the fp32 decode)"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [pou, {runner: CtxDec_cone, item: "{i}"}, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.pou.nasa.{i}.{q}:
+    expand:
+      i: [0, 6, 12, 18, 25, 31, 37, 43]
+      q: [[live, [live_geometry_s, ".3f"]], [warm, [cached_warm_s, ".3f"]], [cold, [cached_cold_s, ".3f"]], [dec_diff, [decode_cached_vs_live_max_abs_fp32, ".1e"]]]
+    desc: "Cached PoU, CtxDec_nasa_crm_ftenc, NASA-CRM test item {i}: {q[0]}"
+    units: "s (dec_diff: max abs difference of the fp32 decode)"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [pou, {runner: CtxDec_nasa_crm_ftenc, item: "{i}"}, "{q[0]}"]
+    fmt: "{q[1]}"
+  speed.pou.cone.{i}.{r}:
+    expand:
+      i: [0, 91, 183, 274]
+      r: [[x, warm], [xcold, cold]]
+    desc: "Cached PoU, Cone item {i}: live / cached ({r}) per-item geometry time"
+    units: "×"
+    expr: "a / b"
+    from: {a: "speed.pou.cone.{i}.live", b: "speed.pou.cone.{i}.{r}"}
+    fmt: ".1f"
+  speed.pou.nasa.{i}.{r}:
+    expand:
+      i: [0, 6, 12, 18, 25, 31, 37, 43]
+      r: [[x, warm], [xcold, cold]]
+    desc: "Cached PoU, NASA-CRM item {i}: live / cached ({r}) per-item geometry time"
+    units: "×"
+    expr: "a / b"
+    from: {a: "speed.pou.nasa.{i}.live", b: "speed.pou.nasa.{i}.{r}"}
+    fmt: ".1f"
+  speed.pou.cone.{q}_{f}:
+    expand:
+      q: [[x, [x, ".1f"]], [xcold, [xcold, ".1f"]], [live, [live, ".3f"]], [warm, [warm, ".3f"]], [dec_diff, [dec_diff, ".1e"]]]
+      f: [min, max]
+    desc: "Cached PoU, Cone (4 test items): {f} of {q[0]}"
+    units: "× or s"
+    expr: "{f}(a, b, c, e)"
+    from: {a: "speed.pou.cone.0.{q[0]}", b: "speed.pou.cone.91.{q[0]}", c: "speed.pou.cone.183.{q[0]}", e: "speed.pou.cone.274.{q[0]}"}
+    fmt: "{q[1]}"
+  speed.pou.nasa.{q}_{f}:
+    expand:
+      q: [[x, [x, ".1f"]], [xcold, [xcold, ".1f"]], [live, [live, ".3f"]], [warm, [warm, ".3f"]], [dec_diff, [dec_diff, ".1e"]]]
+      f: [min, max]
+    desc: "Cached PoU, NASA-CRM (8 test items): {f} of {q[0]}"
+    units: "× or s"
+    expr: "{f}(a, b, c, e, g, h, i, j)"
+    from: {a: "speed.pou.nasa.0.{q[0]}", b: "speed.pou.nasa.6.{q[0]}", c: "speed.pou.nasa.12.{q[0]}", e: "speed.pou.nasa.18.{q[0]}",
+           g: "speed.pou.nasa.25.{q[0]}", h: "speed.pou.nasa.31.{q[0]}", i: "speed.pou.nasa.37.{q[0]}", j: "speed.pou.nasa.43.{q[0]}"}
+    fmt: "{q[1]}"
+  # Conv encode is timed tokens-only; the conv eval / tokenize code calls the full model (commitment + entropy loss).
+  speed.tokovh.{p}.b{b}:
+    expand:
+      p: [fp32, bf16]
+      b: [1, 4]
+    desc: "conv tg16, {p}, B={b}: extra encode time of the full model call (with losses) over tokens-only (tokens identical)"
+    units: "%"
+    json: renders/speed_benchmark/v2/speed_summary.json
+    key: [attention, tokens, {runner: "conv tg16 (Phaedra_TG_16cubed)", B: "{b}", prec: "{p}"}, loss_overhead_pct]
+    fmt: ".0f"
+  # An earlier, separate conv-only check of the fix (job 15671838, one encode + decode, bf16): cross-reference only.
+  speed.attnfix.{m}.{q}:
+    expand:
+      m: [[conv2x, 'conv 2x, shear 64\^3'], [convtg16, 'conv tg16, Taylor-Green 32\^3']]
+      q: [[fixed_ms, ['fixed', 1]], [fixed_gib, ['fixed', 2]], [old_ms, ['old  ', 1]], [old_gib, ['old  ', 2]]]
+    desc: "Attention-fix check, {m}: one encode+decode at B=1, bf16, RTX 4090 ({q})"
+    units: "ms / field or GiB"
+    log: ${scratch}/attnfix/check_attn_fix_15671838.out
+    regex: '\[{m}\] {q[0]} rel-L1[^\n]*\n\s+B=1:\s+([0-9.]+) ms/call \(\s*[0-9.]+ ms/field\), peak\s+([0-9.]+) GiB'
+    group: "{q[1]}"
+    fmt: "g"
+  speed.attn.conv2x.encdec_{a}:
+    expand:
+      a: [fixed, old]
+    desc: "Speed v2, conv 2x, bf16, B=1, {a} attention: encode + decode time (to set against the earlier check)"
+    units: "ms"
+    expr: "a + b"
+    from: {a: "speed.attn.conv2x.{a}.enc_ms", b: "speed.attn.conv2x.{a}.dec_ms"}
+    fmt: ".1f"
+
+speed:
+  v2_summary: renders/speed_benchmark/v2/speed_summary.json
+  v2_raw: renders/speed_benchmark/v2/raw_v2.json
+  v2_table: renders/speed_benchmark/v2/speed_table.txt
+  v1_do_not_use: renders/speed_benchmark/speed_summary.json
+  note: "v1 (renders/speed_benchmark/) is wrong for the 3D conv: AttnBlock3D passed non-contiguous q/k/v to SDPA, which fell back to the math kernel (a 32,768² fp32 attention matrix). v2 reruns with the fix."
+  # Headline pairs, as the benchmark pairs them (speed_table.txt section 0). The report checks that the headline
+  # entries equal the named rows' batch-1 times, so a renamed or re-paired run cannot slip through.
+  cases:
+    riemann: {label: "RiemannCurved 128² (2D grid)", conv: "native 2D Phaedra (conv)", gnn: CtxDec_riemann_p4_encctx, conv_label: "native 2D Phaedra"}
+    tg: {label: "Taylor–Green 32³", conv: "conv tg16 (Phaedra_TG_16cubed)", gnn: CtxDec_tg_p2_encctx, conv_label: "conv tg16"}
+    shear: {label: "Shear 64³", conv: "conv 2x (Phaedra_IEUShear_2x)", gnn: CtxDec_shear_p2_encctx_lr1e4, conv_label: "conv 2x"}
+  meshes:
+    cone16: {label: "Cone mesh, n_max 16", model: CtxDec_cone}
+    cone128: {label: "Cone mesh, n_max 128", model: CtxDec_cone_n128}
+    nasa: {label: "NASA-CRM surface, n_max 24", model: CtxDec_nasa_crm_ftenc}
+  # Cases whose batch-1 rows are kernel-launch bound (small grids); the node-spread range is taken over their bf16 rows.
+  launch_bound_cases: [riemann, tg]
+  # Code state the attention text relies on, checked at build time (file hash and mtime go into results.json).
+  # The 2D change was reverted by the main session on 30 Sep 2026 because it made the native 2D Phaedra slower;
+  # only the 3D AttnBlock3D fix remains. If a check fails, the page says so next to the attention tables.
+  code_state:
+    - label: "3D conv attention (AttnBlock3D)"
+      path: ariadne/model/building_blocks/blocks/encoder_decoder_3d.py
+      pattern: '\.contiguous\(\)\.unsqueeze\(1\)'
+      expect: present
+    - label: "native 2D Phaedra attention (AttnBlock)"
+      path: /path/to/home/Phaedra/Phaedra/model/building_blocks/blocks/encoder_decoder.py
+      pattern: '\.contiguous\(\)'
+      expect: absent
+  revert_date: "30 Sep 2026"
+  # Speed caveats; {number.id} placeholders are filled with sourced numbers.
+  caveats:
+    - "Batch-1 rows of the small grids (RiemannCurved, Taylor–Green) are kernel-launch bound and move between nodes: a second batch-1 run on another node (job {speed.spread.env.job}, {speed.spread.env.node}) measured their bf16 rows {speed.spread.small_bf16.faster_min}–{speed.spread.small_bf16.faster_max}% faster (time ratio {speed.spread.small_bf16.min}–{speed.spread.small_bf16.max}), conv and GNN alike, and their fp32 and tf32 rows at {speed.spread.small_fp.min}–{speed.spread.small_fp.max} of the times here; shear and mesh rows agreed to {speed.spread.large.min}–{speed.spread.large.max}. There the Taylor–Green bf16 batch-1 lead is GNN {speed.spread.hl.tg.enc.gnn_x}× encode, {speed.spread.hl.tg.dec.gnn_x}× decode."
+    - "fp32 (torch defaults) favours the conv: its cuDNN convolutions already run on TF32 tensor cores, while the GNN's matmuls run in full fp32. With TF32 matmuls as well (like-for-like), Taylor–Green at batch 1 is even on encode ({speed.tf32.tg.b1_enc.conv_x}×) and conv {speed.tf32.tg.b1_dec.conv_x}× faster on decode; shear conv {speed.tf32.shear.b1_enc.conv_x}× / {speed.tf32.shear.b1_dec.conv_x}×. The tables here use bf16, the deployed setting."
+    - "Conv bf16 is plain torch.autocast, as the conv tokenize and eval code runs it. The GNN's bf16 is the joint-run configuration: bf16 autocast with an fp32 quantizer (encoder head and FSQ), fp32 stat heads and fp32-accumulating index_add_ (ariadne/model/mixed_precision.py)."
+    - "Conv encode is timed tokens-only. The conv eval code calls the full model (commitment and entropy losses), which gives identical tokens but adds {speed.tokovh.bf16.b1}% to conv tg16's batch-1 encode in bf16 ({speed.tokovh.fp32.b1}% in fp32; at batch 4, {speed.tokovh.bf16.b4}% in bf16 and {speed.tokovh.fp32.b4}% in fp32)."
+    - "Single GPU type (RTX 4090), eager mode. Mesh geometry (patches, kNN graph, PoU pairs) is CPU work outside the GPU timings; see the cached-PoU paragraph."
+
+# ─────────────────────────────── joint dataset registry ───────────────────────────────
+joint:
+  registry: ariadne/joint/registry.yaml
+  tokens_json: renders/results_report/joint_tokens.json
+  tokens_script: scripts/joint/measure_joint_tokens.py
+  plan: ${scratch}/agent_notes/joint_proposal_recovered.md
+  # Planned leaf setting per data type (plan section 0 "How the token budget is matched"; volumes per the registry's
+  # 29 Sep measurement comment on waverider: n32 is the ~8-9 points/token setting). Training draws mixed n_max.
+  chosen:
+    grid2d: block
+    grid3d: block
+    mesh2d: n32
+    surface3d: n32
+    volume3d: n32
+  # chosen_note may name numbers as {number.id} (filled in with their source).
+  chosen_note: "Grids: fixed blocks (2D 4×4, 3D 2³), matching the conv baselines' token counts. Meshes and surfaces: n_max 32 (plan estimate: about {joint.plan_ppt_mesh} points per token; measured values in the table). Volumes: n_max 32 rather than the plan's 16, because n_max 16 gives only about half the points per token (compare the counts at n16 and n32 in the last column). Training mixes n_max {16, 32, 64} (meshes, surfaces) and {8, 16, 32} (volumes)."
+  type_label: {grid2d: "2D grid", grid3d: "3D grid", mesh2d: "2D mesh", surface3d: "3D surface", volume3d: "3D volume"}
+
+# ─────────────────────────────── unified (joint) model ───────────────────────────────
+unified:
+  eval_dir: renders/joint_eval
+  schema_doc: scripts/joint/UNIFIED_EVAL_SCHEMA.md
+  schema: phaedra-joint-eval-v1
+  # Prior per-dataset results to compare against. `metric` says which unified key to compare with (mean over
+  # fields vs pooled over fields, matching how the prior number was computed). `eval_set` is the prior's eval set,
+  # which the unified eval must ALSO report under `prior_eval_set` (UNIFIED_EVAL_SCHEMA.md) for a like-for-like comparison.
+  # Labels and notes may name numbers as {number.id}; the report fills them in with their source.
+  priors:
+    riemann2d:
+      best: enc.riemann.encctx
+      best_label: "patch graph + encoder context ({setup.riemann_tokens} tok)"
+      conv: ctx.riemann.native
+      conv_label: "native 2D Phaedra AE_FSQ_4x4, {setup.riemann_tokens} tok"
+      metric: mean
+      fields: [rho, u, v, p]
+      eval_set: {members: ctx.riemann.members, times: ctx.riemann.times}
+    shear3d:
+      best: enc.shear.encctx
+      best_label: "encoder context, enc-ctx lr 1e-4 ({setup.shear_tokens} tok)"
+      conv: enc.shear.conv
+      conv_label: "conv 2x, {setup.shear_tokens} tok"
+      metric: pooled
+      fields: [u, v, w]
+      eval_set: {members: ctx.shear.members, times: ctx.shear.times}
+    tg3d:
+      best: enc.tg.encctx
+      best_label: "encoder context, {setup.tg_bits} bits"
+      conv: enc.tg.conv
+      conv_label: "conv tg16, {setup.tg_bits} bits"
+      metric: pooled
+      fields: [u, v, w]
+      eval_set: {members: ctx.tg.members, times: ctx.tg.times}
+      note: "Prior TG numbers are at {setup.tg_bits} bits/token; the unified model runs TG at {setup.bits} bits/token, so neither prior is bit-matched to it."
+    cone2d:
+      best: sweep.n32.gnn
+      best_label: "per-size model at n_max 32 (patch-local); n16: {sweep.n16.gnn}"
+      conv: sweep.n32.tiled
+      conv_label: "tiled 128² grids → 2D Phaedra, budget-matched"
+      metric: mean
+      fields: [p, rho, v1, v2]
+      eval_set: {items: ctx.cone.items}
+    nasa_crm:
+      best: ctx.crm.ft
+      best_label: "context decoder + fine-tuned encoder, n_max 24, Cp only"
+      conv: null
+      metric: mean
+      fields: [PressureCoefficient]
+      eval_set: {items: ctx.crm.items}
+      note: "The prior models tokenized Cp only; compare the unified model's Cp entry, not its 4-field mean."
+  # Datasets with a conv tokenizer but no rel-L1 number in this report yet.
+  conv_pending:
+    curvedriemann3d: "conv Phaedra 3D 2x (CEU) exists; rel-L1 on the joint test split not yet computed"
+    ieu2d_gauss: "native 2D Phaedra tokens exist (Phaedra_tokens v1); rel-L1 eval pending"
+    awa2d_layer: "Phaedra v2 tokens exist; rel-L1 eval pending"
+    ot2_mhd2d: "Phaedra v2 tokens exist; rel-L1 eval pending"
+    alc2d_sin: "Phaedra v2 tokens exist; rel-L1 eval pending"
+
+# ─────────────────────────────── cross-checks ───────────────────────────────
+# Values quoted in earlier fact-checked summaries (memory notes, 28-30 Sep 2026). The report rounds each sourced value
+# to its display precision and compares; [lo, hi] = the value must lie in the range. Mismatches are listed on the page
+# and in results.json; they are never "fixed" by editing this list without re-checking the source.
+checks:
+  setup.bits: 23.08
+  setup.tg_bits: 17.61
+  ctx.riemann.local: 7.12
+  ctx.riemann.frozen: 5.01
+  ctx.riemann.ft: 4.51
+  enc.riemann.encctx: 4.04
+  enc.riemann.control: 4.45
+  enc.riemann.nomsg: 4.73
+  enc.riemann.wide_frozen: 4.88
+  enc.riemann.wide_ft: 4.36
+  enc.riemann.bigenc: 4.45
+  ctx.riemann.native: 3.50
+  ctx.shear.local: 6.56
+  ctx.shear.frozen: 4.02
+  ctx.shear.ft: 3.62
+  ctx.shear.conv: 3.84
+  enc.shear.control: 3.56
+  enc.shear.nomsg: 3.68
+  enc.shear.encctx: 3.03
+  enc.shear.conv: 3.84
+  ctx.tg.local: 16.88
+  ctx.tg.frozen: 10.67
+  ctx.tg.ft: 10.32
+  ctx.tg.conv: 10.85
+  enc.tg.control: 10.17
+  enc.tg.nomsg: 10.38
+  enc.tg.encctx: 9.88
+  enc.tg.conv: 10.85
+  ctx.crm.local: 4.62
+  ctx.crm.frozen: 2.21
+  ctx.crm.ft: 1.81
+  pc.crm.gnn: 4.62
+  pc.cone.gnn: 0.99
+  sweep.n16.gnn: 0.99
+  sweep.n32.gnn: 1.05
+  sweep.n64.gnn: 1.44
+  sweep.n128.gnn: 2.19
+  sweep.n256.gnn: 2.85
+  sweep.n512.gnn: 6.01
+  sweep.n16.tiled: 3.74
+  sweep.n32.tiled: 4.23
+  sweep.n64.tiled: 6.60
+  sweep.n128.tiled: 7.78
+  sweep.n256.tiled: 10.81
+  sweep.n512.tiled: 11.37
+  sweep.single_grid: 12.69
+  ctx.cone.n128.frozen: 1.92
+  ctx.cone.n128.ft: 1.64
+  ctx.cone.n256.frozen: 2.09
+  ctx.cone.n256.ft: 2.29
+  ref.zs16.greedy.3: [0.45, 0.60]
+  ref.zs16.greedy.2: [0.45, 0.60]
+  ref.zs16.greedy.1p5: [0.45, 0.60]
+  ref.perlevel.greedy.2: [0.57, 0.64]
+  ref.perlevel.greedy.1p5: [0.57, 0.64]
+  zs.cont.riemann.datafree: 4.05
+  zs.cont.riemann.shear: 7.43
+  zs.cont.cone.datafree: 0.33
+  zs.cont.cone.shear: 0.94
+  zs.cont.crm.datafree: 5.41
+  zs.cont.crm.shear: 15.15
+  zs.3d.ctx_direct: 18.25
+  zs.3d.ctx_slices: 9.37
+
+# Claims made in earlier notes that no file backs. The report prints them in its "not sourced" list and never uses
+# them as numbers.
+unsourced:
+  - claim: "Conv baselines were trained for about 10k optimizer updates (vs 100k-200k steps for the context runs)."
+    where: "memory note ariadne-patch-gnn-tokenizer.md"
+    why: "No file in the result directories records the conv baselines' number of optimizer updates (the conv 2x checkpoint name reads step 79,750). The report states only that compute is not matched."

@@ -1,0 +1,80 @@
+## ariadne 16^3 tokenizer, arm C - IEU Shear, FROM SCRATCH.
+#
+# morph 3125 (11.61b) + amp 128 (7b) = 18.61 b/site
+# codebook_embed_dim = 6 (5 morphology + 1 amplitude). This is a hard break
+# from the 9-channel CEU/IEU checkpoints, so there is no finetune_from.
+#
+# Restructure vs the 32^3 model:
+#   * two downsample stages [2,2] -> 64 -> 32 -> 16 (was a single stage to 32)
+#   * three levels [1,2,4], num_res_blocks 4 (was [1,2], 2 blocks)
+#   * attention at the 16^3 bottleneck
+#   * MagViT-v2 depth-to-space upsampling (ICNR-initialised) + latent-conditioned
+#     adaptive GroupNorm in the decoder
+#   * LFQ-style entropy regularizer on both quantizer streams
+#   * cosine LR now actually anneals (T_max auto = true optimizer-step count)
+
+system_class: PhaedraAE3DSystem
+
+tokenizer_hyperparameters:
+  vae_hyperparameters:
+    input_channels: 1
+    input_d: 64
+    input_h: 64
+    input_w: 64
+    latent_channels: 48
+    encoder_channel_mult: [1, 2, 4]
+    decoder_channel_mult: [1, 2, 4]     # (unused: the model mirrors the encoder)
+    down_factors: [2, 2]                # 64 -> 32 -> 16
+    num_res_blocks: 4
+    attn_resolutions: [16]              # attention at the bottleneck only
+    dropout: 0.0
+    double_z: false
+    upsample_mode: depth_to_space       # MagViT-v2 sub-pixel upsample (ICNR init)
+    adaptive_norm: true                 # latent-conditioned GroupNorm in the decoder
+  fsq_hyperparameters:
+    fsq_L: [5, 5, 5, 5, 5]
+    fsq_scale: 10.0
+    codebook_embed_dim: 6
+    entropy_weight: 0.05                # 0.0 disables the entropy penalty
+    entropy_temperature: 1.0
+  ct_hyperparameters:
+    continuous_L: 128
+    continuous_scale: 0.1
+  conv_hyperparameters:
+    quant_conv_ks: 3
+
+training_hyperparameters:
+  lr: 1.0e-4                            # from scratch, not a fine-tune
+  beta1: 0.5
+  beta2: 0.9
+  beta3: 0.99
+  alpha: 2.0
+  beta3_warmup: 250
+  alpha_warmup: 250
+  weight_decay: 0.01
+  ema: 0.999
+  cosine_t_max: auto                    # derived from len(loader)/accum*epochs
+  cosine_eta_min: 1.0e-7
+  epochs: 4
+  logging_dir:    "/path/to/home/ariadne/AE/Phaedra_16cubed_C/logs"
+  checkpoint_dir: "/path/to/home/ariadne/AE/Phaedra_16cubed_C/checkpoints"
+  test_dir:       "/path/to/home/ariadne/AE/Phaedra_16cubed_C/test"
+  log_every: 250
+  val_every: 500
+  all_processes: false
+  enable_wandb: true
+  experiment_name: "ariadne_16cubed_C"
+  fp16: true
+  grad_accum_steps: 8
+  load_from_checkpoint: null
+
+system_config:
+  dataloader_kwargs:
+    num_workers: 4
+    batch_size: 2
+    shuffle: false
+    pin_memory: true
+    drop_last: true
+    persistent_workers: true
+    prefetch_factor: 2
+    timeout: 0

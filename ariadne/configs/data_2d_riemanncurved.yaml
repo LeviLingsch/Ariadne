@@ -1,0 +1,18 @@
+## CEU_2D_RiemannCurvedLowRes -- 128^2, 10000 members x 21 timesteps.
+#
+# Split is CONTIGUOUS with train = members 0..9639, the same training range the native
+# 2D Phaedra tokenizer (AE_FSQ_4x4) was trained on. A random split would put most test
+# members inside that tokenizer's training set and make any comparison against it
+# meaningless (a review found 222 of 240 random-split test members were contaminated).
+#
+# Normalisation = the 2D tokenizer's own tokenize-time stats (CRP_STATS_TOKENIZE in
+# scripts/phaedra2d_baseline.py), so both tokenizers see identically scaled inputs.
+path: "/path/to/raw_data/synthetic/CEU_2D_RiemannCurvedLowRes.nc"
+fields: ["rho", "u", "v", "p"]
+split_mode: contiguous
+n_train_members: 9640
+val_frac: 0.0
+test_frac: 0.0
+seed: 0
+means: {rho: 0.548238, u: 0.00042, v: 0.0026327, p: 0.552022}
+stds:  {rho: 0.322666, u: 0.275455, v: 0.275455, p: 0.169886}

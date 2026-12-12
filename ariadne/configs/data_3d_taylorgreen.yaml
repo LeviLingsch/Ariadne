@@ -1,0 +1,35 @@
+## IEU_3D_TaylorGreenN32T50 - 32^3 grid, 10 000 members x 51 timesteps, u/v/w.
+#
+# Split is CONTIGUOUS, not random: train = the first 9640 members, so the same
+# member set can be named later in the tokenizer pass without carrying a seed.
+# Remaining 360 -> 180 val / 180 test.
+
+path: "/path/to/raw_data/synthetic/IEU_3D_TaylorGreenN32T50.nc"
+fields: ["u", "v", "w"]
+
+split_mode: contiguous
+n_train_members: 9640
+val_frac: 0.0        # unused when split_mode=contiguous (kept for schema compat)
+test_frac: 0.0
+
+# Pool = 9640 members x 51 times x 3 fields = 1 474 920 samples. That is far more
+# than a run can consume, so max_train_samples draws a random subset from ALL
+# timesteps of those members (no timestep striding - Taylor-Green decays, so
+# early and late states must both be represented).
+max_train_samples: 320000
+max_val_samples: 1500
+max_test_samples: 3000
+
+stats_n_samples: 32
+seed: 0
+
+# Estimated from 32 random train members. Taylor-Green velocities are zero-mean
+# by construction (~1e-13 here), as expected.
+means:
+  u: -5.258150973685332e-13
+  v: -4.039024946748612e-12
+  w: -2.9991627670949983e-12
+stds:
+  u: 0.28650490031845544
+  v: 0.28142169756105095
+  w: 0.2015093587069609
