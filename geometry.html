@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="assets/js/theme-boot.js"></script>
+  <title>Geometry as level-set tokens · Ariadne</title>
+  <meta name="description" content="How Ariadne codes the shape of a body with the same weights and tokens as its fields: a signed distance, one 23-bit token per leaf, decoded as a zero level set; against G-PCC, Draco, SparsePCGC and per-shape neural fields, and whole CFD samples as tokens.">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Ariadne">
+  <meta property="og:title" content="Geometry as level-set tokens · Ariadne">
+  <link rel="icon" type="image/svg+xml" href="assets/img/icon.svg">
+  <link rel="stylesheet" href="assets/css/fonts.css">
+  <link rel="stylesheet" href="assets/css/main.css">
+  <link rel="stylesheet" href="assets/css/home.css">
+  <link rel="stylesheet" href="assets/css/article.css">
+  <link rel="stylesheet" href="assets/css/phone.css">
+  <script type="module" src="assets/js/common.js"></script>
+  <script type="module" src="assets/js/geometry.js"></script>
+</head>
+<body>
+
+<header class="topbar" id="topbar">
+  <a class="brand" href="index.html" aria-label="Ariadne, home"><img class="brand-mark" src="assets/img/icon.svg" alt="">Ariadne</a>
+  <nav class="nav" aria-label="Site">
+    <a href="index.html#method">Method</a>
+    <a href="index.html#results">Results</a>
+    <a href="index.html#viewer">Reconstructions</a>
+    <a href="index.html#benchmarks">Benchmarks</a>
+    <a href="index.html#articles" class="current">Articles</a>
+    <a href="index.html#cite">Cite</a>
+  </nav>
+  <div class="topbar-end">
+    <a class="top-link" href="https://arxiv.org/abs/2612.19893" title="arXiv" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg><span>arXiv</span></a>
+    <a class="top-link" href="https://github.com/LeviLingsch/Ariadne" title="Code" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg><span>Code</span></a>
+    <button class="theme-toggle" type="button" id="theme-toggle" aria-label="Switch between dark and light theme"><svg class="moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+  </div>
+</header>
+
+<nav class="toc" id="toc" aria-label="On this page">
+  <a href="#why">Why code the shape</a>
+  <a href="#field">The coded field</a>
+  <a href="#decode">Back to a surface</a>
+  <a href="#training">Training</a>
+  <a href="#leaf-size">Leaf size</a>
+  <a href="#codecs">Against codecs</a>
+  <a href="#gallery">Gallery</a>
+  <a href="#whole">Whole samples</a>
+  <a href="#limits">Limits</a>
+</nav>
+
+<main>
+<header class="article-head">
+  <div class="container">
+    <div class="crumbs"><a href="index.html">Ariadne</a> · <a href="index.html#articles">Articles</a> · Geometry</div>
+    <div class="eyebrow">Article</div>
+    <h1>Geometry as <span class="gradient-text">level-set tokens</span></h1>
+    <p class="lead">Ariadne stores the shape of a body with the same weights and the same 23-bit tokens as its fields: as a <b>signed distance</b>, one token per leaf of the octree of its surface points, decoded as the zero level set. At the same bits, the decoded surfaces are more accurate than those of G-PCC, Draco and the learned SparsePCGC on all six shape sets, and a whole CFD sample, surface and fields, takes 18 to 27 times fewer bits than single precision.</p>
+    <div class="strip">
+      <div class="stat reveal"><div class="value gradient-text">6/6</div><div class="label">shape sets on which Ariadne's tokens beat G-PCC, Draco and SparsePCGC at the same bits per point</div></div>
+      <div class="stat reveal"><div class="value gradient-text">2.1–13.8×</div><div class="label">the surface error of the strongest classical codec against Ariadne's optimized tokens, at every leaf size</div></div>
+      <div class="stat reveal"><div class="value gradient-text">37–51×</div><div class="label">fewer bits than single-precision coordinates, octree included, at leaves of 32 points</div></div>
+      <div class="stat reveal"><div class="value gradient-text">+2.9%</div><div class="label">field error of the joint model against one trained without geometry, on the training datasets</div></div>
+    </div>
+  </div>
+</header>
+
+<article class="article">
+  <div class="container">
+
+    <section id="why" class="reveal">
+      <div class="prose">
+        <h2>Why code the shape at all</h2>
+        <p>Ariadne's field tokens cost 1.19 to 2.88 bits per point and field. The coordinates of the points cost far more: <b>96 bits per point</b> in single precision. On a dataset whose geometry is fixed, the points are stored once. On CFD surfaces, where every sample is a different car or wing, the decoder needs the points of each sample, and with their coordinates in single precision a sample is only <b>1.9 to 2.2 times smaller</b> with field tokens than without. The geometry, not the fields, decides the size.</p>
+        <p>Ariadne therefore codes the shape itself as a field, following work on neural signed distance functions, with the encoder, quantizer and decoder that code the fields. A shape becomes its octree and one token per leaf.</p>
+      </div>
+    </section>
+
+    <section id="field" class="reveal">
+      <div class="prose">
+        <h2>A field that does not care about leaf size</h2>
+        <p>Let ψ be the signed distance to the surface, positive outside. Each leaf of the octree of the surface points carries a 3×3×3 lattice of <b>carrier</b> points spanning its box, and the value coded at a carrier <i>y</i> is the distance divided by the length scale of the leaves there:</p>
+        <div class="eq">ς(y) = ψ(y) / ℓ(y),   ℓ = the leaf half-sizes, blended with the partition-of-unity weights</div>
+        <p>Dividing by the leaf scale makes the field <b>scale free</b>: a plane through a leaf gives the same values whatever the size of the leaf, so one token vocabulary serves the large, flat leaves of a wing and the small leaves at a sharp edge. The values of an item are normalized by their mean and standard deviation, two numbers the stored item keeps, and the carriers are the points of the patch for the encoder.</p>
+      </div>
+      <figure class="fig-card" style="margin-left:0;margin-right:0">
+        <div class="fig-head">
+          <div class="fig-title">Carriers of a 2D shape <small>computed in your browser</small></div>
+          <div class="fig-controls">
+            <div class="segmented small" id="sdf-mode" role="group" aria-label="Value shown">
+              <button type="button" data-mode="scaled" aria-pressed="true">ψ / leaf size</button>
+              <button type="button" data-mode="raw" aria-pressed="false">ψ</button>
+            </div>
+            <div class="segmented small" id="sdf-nmax" role="group" aria-label="Points per leaf">
+              <button type="button" data-n="6" aria-pressed="false">n<sub>max</sub> 6</button>
+              <button type="button" data-n="12" aria-pressed="true">12</button>
+              <button type="button" data-n="24" aria-pressed="false">24</button>
+            </div>
+          </div>
+        </div>
+        <div class="fig-split">
+          <div>
+            <div class="sdf-wrap"><canvas id="sdf-canvas" aria-label="A flange-like 2D shape, the leaves of the quadtree of its boundary points, and a 3 by 3 lattice of carriers in every leaf colored by the signed distance"></canvas></div>
+            <div class="sdf-legend"><span id="sdf-lo">−2</span><span class="ramp" id="sdf-ramp"></span><span id="sdf-hi">+2</span></div>
+          </div>
+          <div>
+            <span class="tag-illus">Illustration</span>
+            <div class="readout" id="sdf-readout">Hover or tap a leaf.</div>
+            <p class="fig-cap">A made-up shape in 2D, not Ariadne's output: a disk with five holes, like a slice through the flange below, sampled at points on its boundary. Each leaf of their quadtree, at most <i>n</i><sub>max</sub> points, carries a 3×3 lattice of carriers colored by the signed distance (blue inside the material, red outside). Divided by the leaf's half-size, the values stay within a few units in leaves of every size; the raw distance is tiny in the small leaves at the boundary and large in the big ones. Here ℓ is the leaf's own half-size; Ariadne blends it across overlapping leaves.</p>
+          </div>
+        </div>
+      </figure>
+      <div class="prose">
+        <p>The signed distance is computed from the best description of the surface at hand: the exact distance to the triangles of the source mesh for the shape corpora, the distance to the quadrilaterals of its surface grid for SuperWing, and, for the cars, the distance to the tangent planes of the nearest surface points on one side, which keeps the sign right near thin parts.</p>
+      </div>
+    </section>
+
+    <section id="decode" class="reveal">
+      <div class="prose">
+        <h2>From tokens back to a surface</h2>
+        <p>The decoder evaluates the field anywhere inside the leaves, so the surface is its <b>zero level set</b>: marching cubes on a lattice with a spacing of about one median point spacing, restricted to the leaves that contain surface points, and a few Newton steps of every vertex onto the zero level, with the gradient from central differences of the decoded field. The point spacing is the third number an item keeps.</p>
+      </div>
+      <div class="geo-flow">
+        <div class="geo-step"><figure class="plate"><img src="assets/img/method/geo_leaves.webp" alt="The flange with the leaves of its octree in colors" loading="lazy"></figure><div class="cap"><b>Surface and leaves</b>37,108 surface points</div></div>
+        <div class="geo-step"><figure class="plate"><img src="assets/img/method/geo_sdf.webp" alt="A slice of the signed distance through the plate, inside the leaves" loading="lazy"></figure><div class="cap"><b>Signed distance</b>on a slice through the plate</div></div>
+        <div class="geo-step"><figure class="plate"><img src="assets/img/method/geo_dec.webp" alt="The decoded signed distance on the same slice" loading="lazy"></figure><div class="cap"><b>Decoded field</b>from 2,909 tokens</div></div>
+        <div class="geo-step"><figure class="plate"><img src="assets/img/method/geo_surf.webp" alt="The decoded surface colored by its distance to the truth" loading="lazy"></figure><div class="cap"><b>Decoded surface</b>colored by distance to the truth</div></div>
+      </div>
+      <p class="fig-cap">The geometry block of Fig.&nbsp;1 of the paper: a flange from the ABC test set, 2,909 tokens at 2.07 bits per point. The decoded surface lies on average 0.026 point spacings from the true one; 0.3% of the true surface has no decoded point within one spacing. The ABC model is used under the Onshape Terms of Use.</p>
+    </section>
+
+    <section id="training" class="reveal">
+      <div class="prose">
+        <h2>Training the geometry stream</h2>
+        <p>Every training step draws one micro-batch of shapes next to the five field data types: CAD models from ABC, 3D-printing models from Thingi10K, scanned objects from Google Scanned Objects, and the surfaces of the SuperWing wings and DrivAerNet++ cars. NASA CRM is held out of the geometry stream: every CRM item is a deformation of the same aircraft. Since the position of the zero level matters more than the values of ψ, the loss adds three terms to the field error:</p>
+        <ul>
+          <li><b>a geometric term</b>: how far one decoded Newton step from a point near the surface lands from the true surface;</li>
+          <li><b>a gradient term</b>: the error of the decoded gradient, which the Newton steps follow;</li>
+          <li><b>a larger weight near thin parts</b>, in narrow slots and at sharp tips, where two sheets of the surface pass through one leaf and a single distance field has a kink between them.</li>
+        </ul>
+        <p>The token is not invariant to rotations, so every corpus shape is seen in a random rotation, and the wings and cars in random symmetries of the cube. Random holes in the point density and shifts of the leaf scale teach the token the range of leaf sizes, densities and orientations of the held-out NASA CRM, whose skins face a different axis than those of the wings in training.</p>
+      </div>
+    </section>
+
+    <section id="leaf-size" class="reveal">
+      <div class="prose">
+        <h2>Accuracy and leaf size</h2>
+        <p>The leaf size sets the rate. On the test shapes of the three corpora, rotated randomly and never seen in training, a shape costs 2.3 to 2.6 bits per surface point at leaves of 32 points, octree included, and the decoded surface lies 0.094 to 0.111 point spacings from the true one. Leaves of 16 points cost 4.78 to 4.96 bits per point for 0.055 to 0.067 spacings, leaves of 64 points 1.47 to 1.60 bits for 0.134 to 0.152 spacings. On the smooth aerodynamic bodies the error is lower: 0.026 spacings on the wings, 0.096 on the cars and 0.132 on the held-out NASA CRM.</p>
+      </div>
+      <figure class="fig-card" style="margin-left:0;margin-right:0">
+        <div class="fig-head"><div class="fig-title">Surface error against rate <small>encoder's tokens, log–log</small></div></div>
+        <div class="chart-legend" id="leaf-legend"></div>
+        <div class="svg-chart" id="leaf-chart"><div class="chart-tip" hidden></div></div>
+        <figcaption class="fig-cap">Mean distance of the decoded surface to the true surface (acc, in median point spacings) against bits per surface point, tokens and octree, for leaves of 64, 32 and 16 points (left to right) on the test shapes of each corpus; the aerodynamic bodies at leaves of 32 points. From the geometry table of the paper's appendix. Hover a point for the share of the surface that is missed.</figcaption>
+      </figure>
+    </section>
+
+    <section id="codecs" class="reveal">
+      <div class="prose">
+        <h2>Against point-cloud codecs</h2>
+        <p>The codecs code the same points as Ariadne, after the same rotation, at a range of settings for every item; each codec is then read off its own rate–distortion curve at Ariadne's bits per point. From 1.14 to 8.52 bits per point, the strongest of G-PCC (octree, with planar projection, trisoup) and Draco has <b>2.1 to 13.8 times the surface error</b> of Ariadne's optimized tokens on all six sets, including the held-out NASA CRM. At leaves of 32 points, the surface error of G-PCC is 3.3 times Ariadne's in geometric mean and that of Draco 8.9 times.</p>
+        <p>The codecs read positions only, while Ariadne's encoder reads the signed distance, which on the shape corpora comes from the source mesh. Built from the points and their normals alone, the field still gives optimized tokens 1.3 to 3.0 times more accurate than the strongest codec on the corpora.</p>
+      </div>
+      <figure class="fig-card" style="margin-left:0;margin-right:0">
+        <div class="fig-head">
+          <div class="fig-title">Surface error at matched bits <small>log–log</small></div>
+          <div class="fig-controls">
+            <div class="segmented small" id="rd-sets" role="group" aria-label="Shape set"></div>
+            <button type="button" class="chip" id="rd-points" aria-pressed="false" title="Shape corpora only">Field from the points</button>
+            <button type="button" class="chip" id="rd-table" aria-pressed="false">Table view</button>
+          </div>
+        </div>
+        <div class="chart-legend" id="rd-legend"></div>
+        <div class="svg-chart" id="rd-chart"><div class="chart-tip" hidden></div></div>
+        <div id="rd-tablewrap" hidden></div>
+        <figcaption class="fig-cap" id="rd-cap">Ariadne with the encoder's tokens (rings, dashed) and with optimized tokens (dots, solid) at leaves of 64 to 8 points; each classical codec read off its rate–distortion curve at Ariadne's rate (blue shapes). A value marked * lies beyond some items' settings of that codec (the mean over the items it covers); missing values: under half of the items covered. From the codec table of the paper's appendix.</figcaption>
+      </figure>
+      <div class="prose">
+        <h3>A learned codec and a neural field per shape</h3>
+        <p><b>SparsePCGC</b>, which codes the occupancy of a voxel octree with sparse convolutions, was re-implemented so that its published weights load unchanged, and fine-tuned on the training shapes of the three corpora. It is 12–21% more accurate than G-PCC on the shapes but less accurate on the thin wing skins, and has 3.3 times Ariadne's error at leaves of 32 points.</p>
+        <p>The strongest alternative is not a codec. A <b>SIREN fitted to the signed distance of each shape</b>, its weights stored in Ariadne's token bits and decoded with Ariadne's tree and extraction, has a lower error than the strongest codec on 4 of the six sets, but 1.1 to 5.4 times the error of Ariadne's encoder tokens and 1.4 to 7.5 times that of its optimized tokens. Close to the true surface, its vertices are nearer to it than Ariadne's on SuperWing and NASA CRM, large smooth surfaces on which most leaves are locally flat. But one network for the whole shape also creates spurious pieces of surface away from it: 0.06 to 3.9% of its vertices lie farther than three point spacings from the true surface, against at most 0.54% for Ariadne's tokens.</p>
+      </div>
+    </section>
+
+    <section id="gallery" class="reveal">
+      <div class="prose">
+        <h2>Gallery</h2>
+        <p>One test item per set, as in the paper's appendix, with the true surface points on the left of each handle and the surface decoded from Ariadne's tokens on the right. The first card is the car of Fig.&nbsp;1.</p>
+      </div>
+      <div class="gallery" id="gallery-grid"></div>
+      <p class="fig-cap">Shaded points, no error colors. Decoded surfaces are sampled from the zero level set of the decoded field. Per-item errors are those of the appendix figures; the full comparison per set is in the <a href="index.html#viewer" style="color:var(--link)">reconstruction viewer</a>.</p>
+    </section>
+
+    <section id="whole" class="reveal">
+      <div class="prose">
+        <h2>Whole samples: geometry and fields as tokens</h2>
+        <p>Stored entirely as Ariadne's tokens, the surface as level-set tokens and the fields as tokens on the patches of its octree, a sample of SuperWing, DrivAerNet++ or the held-out NASA CRM costs <b>8.4 to 10.5 bits per point</b>, 21 to 25 times less than single precision at geometry leaves of 32 points (25 to 30 times with entropy-coded tokens). Besides the tokens, the stream holds the octree, the number of points in each patch, which the decoder reads, and a frame per item: the bounding box, the normalization of the geometry field and the point spacing. The field tokens take 69–74% of the bits, the geometry 21–26% and the side information 4–5%.</p>
+      </div>
+      <figure class="fig-card" style="margin-left:0;margin-right:0">
+        <div class="fig-head">
+          <div class="fig-title">Bits per stored point <small>pooled over the test items</small></div>
+          <div class="fig-controls">
+            <div class="segmented small" id="e2e-sets" role="group" aria-label="Dataset"></div>
+            <div class="segmented small" id="e2e-leaf" role="group" aria-label="Geometry leaf size"></div>
+          </div>
+        </div>
+        <div class="e2e-bars" id="e2e-bars"></div>
+        <div class="kv three" id="e2e-kv"></div>
+        <figcaption class="fig-cap">From the whole-sample table of the paper's appendix. Single precision: 96 bits of coordinates and 32 per field and point. Field errors (relative <i>L</i><sup>1</sup>) at the stored points and on the decoded surface, the latter against the truth interpolated on its triangulation; pairs: encoder's tokens / optimized tokens at the same bits. Fields at leaves of 32 points; the geometry leaf size sets the octree of the level set.</figcaption>
+      </figure>
+      <div class="prose">
+        <p>The decoded geometry adds 4 to 21% to the field error, and the strongest of G-PCC and Draco would need 2.9 to 7.2 times Ariadne's geometry bits for the same surface accuracy, which would leave a sample at 9 to 19 times. The point counts are worth their bits: estimating them from the decoded surface instead raises the error at the stored points 1.8 times on SuperWing and 2.0 times on NASA CRM.</p>
+      </div>
+    </section>
+
+    <section id="limits" class="reveal">
+      <div class="prose">
+        <h2>The cost and the limits</h2>
+        <p><b>A shared tokenizer costs little.</b> Against a control trained the same way without the geometry stream, the joint model's field error is 2.9% higher on the training datasets and 0.0% on the held-out ones, in geometric mean.</p>
+        <p><b>Where a per-shape fit comes close.</b> On large, smooth surfaces such as SuperWing and NASA CRM, a SIREN fitted to each shape's signed distance places the vertices near the surface closer to it than Ariadne's tokens do; its larger error there comes from stray pieces of surface, and it needs a fit per shape.</p>
+        <p><b>Thin parts and rotations.</b> Two sheets of a surface in one leaf put a kink in a single distance field, which needs the extra weight of the loss to stay resolved, and the token depends on orientation, which training covers with random rotations rather than by construction.</p>
+      </div>
+      <div class="card next-card">
+        <p>More: what a token is worth against floats and scalar quantization, and the overview of every dataset.</p>
+        <div class="btn-row"><a class="btn" href="rate-distortion.html">Rate and distortion &rarr;</a><a class="btn" href="index.html">Ariadne &rarr;</a></div>
+      </div>
+      <p class="note" style="margin-top:22px">Data shown: ABC (Onshape Terms of Use), Thingi10K (a licence per object), Google Scanned Objects (CC BY 4.0), SuperWing (CC BY-SA 4.0: these panels are adaptations shared under the same license), DrivAerNet++ (CC BY-NC 4.0, non-commercial), NASA CRM (no licence stated). Sources and licences of every dataset: <a href="index.html#cite">data credits</a>.</p>
+    </section>
+
+  </div>
+</article>
+</main>
+
+<footer>
+  <div class="container">
+    <div>&copy; 2026 Levi Lingsch, Sepehr Mousavi, Laura De Lorenzis and Siddhartha Mishra &middot; ETH Zurich</div>
+    <div>Sister project: <a href="https://daedalus.ethz.ch/">Daedalus</a> &middot; <a href="#top">Back to top</a></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Ariadne">
+  <!-- Ariadne's mark: the leaves of an adaptive quadtree (the patches) and a thread running through them -->
+  <defs>
+    <linearGradient id="t" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff1c7"/><stop offset="0.35" stop-color="#f5b942"/>
+      <stop offset="0.7" stop-color="#ff8a65"/><stop offset="1" stop-color="#b9a2ff"/>
+    </linearGradient>
+    <radialGradient id="bg" cx="0.42" cy="0.38" r="0.75">
+      <stop offset="0" stop-color="#2a2140"/><stop offset="1" stop-color="#0d0b16"/>
+    </radialGradient>
+    <clipPath id="c"><circle cx="32" cy="32" r="31"/></clipPath>
+  </defs>
+  <circle cx="32" cy="32" r="31" fill="url(#bg)"/>
+  <g clip-path="url(#c)" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1">
+    <rect x="12" y="12" width="40" height="40"/>
+    <path d="M32 12V52M12 32H52"/>
+    <path d="M22 12V32M12 22H32"/>
+    <path d="M17 22V32M12 27H22"/>
+    <path d="M42 32V52M32 42H52"/>
+    <path d="M37 42V52M32 47H42"/>
+  </g>
+  <path clip-path="url(#c)" d="M4 58 C 14 56, 15 50, 19.5 49.5 S 26 44, 27 37 S 21 30, 19.5 24.5 S 25 14, 34 17 S 47 22, 42 30 S 39 38, 47 37 S 52 32, 60 30"
+        fill="none" stroke="url(#t)" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="30.5" fill="none" stroke="url(#t)" stroke-opacity="0.55" stroke-width="1"/>
+</svg>

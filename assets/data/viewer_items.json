@@ -1,0 +1,806 @@
+{
+ "riemann2d": {
+  "type": "grid2d",
+  "field": "rho",
+  "field_label": "density \u03c1",
+  "n_fields": 4,
+  "item": 2601,
+  "n_points": 16384,
+  "err_tokens": 4.71699703710847,
+  "err_opt": 3.8230231391107647,
+  "item_err_tokens": 4.351942456946182,
+  "item_err_opt": 3.6541419468431893,
+  "err_log": false,
+  "range": [
+   0.12682919397950174,
+   1.4876663410663606
+  ],
+  "err_range": [
+   0.0,
+   0.16861843943595886
+  ],
+  "dataset": "riemann2d",
+  "name": "RiemannCurved",
+  "heldout": false,
+  "group": "grid2d"
+ },
+ "gencfd_tg3d": {
+  "type": "grid3d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 3,
+  "item": 371,
+  "n_points": 262144,
+  "err_tokens": 11.397021083622493,
+  "err_opt": 9.403586995879097,
+  "item_err_tokens": 12.284029518901113,
+  "item_err_opt": 10.14183526782822,
+  "slice": 39,
+  "err_log": false,
+  "range": [
+   -0.4675593629479408,
+   0.4823640450835234
+  ],
+  "err_range": [
+   0.0,
+   0.08818518221378327
+  ],
+  "dataset": "gencfd_tg3d",
+  "name": "Taylor\u2013Green (GenCFD)",
+  "heldout": false,
+  "group": "grid3d"
+ },
+ "gaot_naca2412": {
+  "type": "mesh2d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 1,
+  "item": 132,
+  "n_points": 8000,
+  "err_tokens": 0.03549176451894005,
+  "err_opt": 0.025705684180817378,
+  "item_err_tokens": 0.03549176451894005,
+  "item_err_opt": 0.025705684180817378,
+  "err_log": false,
+  "range": [
+   0.8830804324150086,
+   1.0664414310455321
+  ],
+  "err_range": [
+   0.0,
+   0.0025850784778595143
+  ],
+  "dataset": "gaot_naca2412",
+  "name": "NACA 2412 (GAOT)",
+  "heldout": false,
+  "group": "mesh2d"
+ },
+ "superwing_vol": {
+  "type": "volume3d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 5,
+  "item": 53,
+  "n_points": 262144,
+  "err_tokens": 0.6906985250620346,
+  "err_opt": 0.3606100901637763,
+  "item_err_tokens": 6.495517004083536,
+  "item_err_opt": 4.330699183540582,
+  "slab_axis": "z",
+  "err_log": false,
+  "range": [
+   0.5752776443958283,
+   1.1586458086967468
+  ],
+  "err_range": [
+   0.0,
+   0.04371286094188685
+  ],
+  "dataset": "superwing_vol",
+  "name": "SuperWing volume",
+  "heldout": false,
+  "group": "volume3d"
+ },
+ "geo_gso": {
+  "type": "geometry",
+  "item": 90,
+  "n_points": 3264,
+  "acc_tokens": 0.10144894513004674,
+  "acc_opt": 0.07000148040653104,
+  "missed_tokens": 0.025122549019607844,
+  "missed_opt": 0.02665441176470588,
+  "bits_tokens": 2.0704656862745097,
+  "leaves": 255,
+  "err_range": [
+   0.0,
+   0.5
+  ],
+  "dataset": "gso",
+  "name": "GSO",
+  "heldout": false,
+  "group": "geometry"
+ },
+ "ieu2d_gauss": {
+  "type": "grid2d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 2,
+  "item": 2601,
+  "n_points": 16384,
+  "err_tokens": 0.35239522655581607,
+  "err_opt": 0.25169809542856303,
+  "item_err_tokens": 0.4535083667921912,
+  "item_err_opt": 0.3262429144986412,
+  "err_log": false,
+  "range": [
+   -1.2061633670330048,
+   1.4433817148208619
+  ],
+  "err_range": [
+   0.0,
+   0.009481489658355702
+  ],
+  "dataset": "ieu2d_gauss",
+  "name": "IEU Gauss",
+  "heldout": false,
+  "group": "grid2d"
+ },
+ "awa2d_layer": {
+  "type": "grid2d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 1,
+  "item": 2601,
+  "n_points": 16384,
+  "err_tokens": 0.5111520052890431,
+  "err_opt": 0.37865072054935806,
+  "item_err_tokens": 0.5111520052890431,
+  "item_err_opt": 0.37865072054935806,
+  "err_log": false,
+  "range": [
+   -0.1648348942399025,
+   0.21125889629125597
+  ],
+  "err_range": [
+   0.0,
+   0.0012087676301598522
+  ],
+  "dataset": "awa2d_layer",
+  "name": "Acoustic, layered",
+  "heldout": false,
+  "group": "grid2d"
+ },
+ "pdebench_cns2d": {
+  "type": "grid2d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 4,
+  "item": 1362,
+  "n_points": 16384,
+  "err_tokens": 0.11781941911173244,
+  "err_opt": 0.08306145468851175,
+  "item_err_tokens": 0.2875475623569228,
+  "item_err_opt": 0.19805158768225614,
+  "err_log": false,
+  "range": [
+   5.634428806304932,
+   8.889540519714355
+  ],
+  "err_range": [
+   0.0,
+   0.046516203880309845
+  ],
+  "dataset": "pdebench_cns2d",
+  "name": "PDEBench CNS",
+  "heldout": false,
+  "group": "grid2d"
+ },
+ "alc2d_sin": {
+  "type": "grid2d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 1,
+  "item": 2477,
+  "n_points": 16384,
+  "err_tokens": 0.3870396770849299,
+  "err_opt": 0.22238852632365114,
+  "item_err_tokens": 0.3870396770849299,
+  "item_err_opt": 0.22238852632365114,
+  "err_log": false,
+  "range": [
+   -0.9993323427438736,
+   0.9736638104915619
+  ],
+  "err_range": [
+   0.0,
+   0.023832574486732424
+  ],
+  "dataset": "alc2d_sin",
+  "name": "Allen\u2013Cahn",
+  "heldout": true,
+  "group": "grid2d"
+ },
+ "shear3d": {
+  "type": "grid3d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 3,
+  "item": 1032,
+  "n_points": 262144,
+  "err_tokens": 1.4715578808850862,
+  "err_opt": 1.2244205142211406,
+  "item_err_tokens": 5.690400826570612,
+  "item_err_opt": 4.663909565883471,
+  "slice": 34,
+  "err_log": false,
+  "range": [
+   -0.555360808968544,
+   1.8677552103996278
+  ],
+  "err_range": [
+   0.0,
+   0.08534955769777303
+  ],
+  "dataset": "shear3d",
+  "name": "Cylindrical shear",
+  "heldout": false,
+  "group": "grid3d"
+ },
+ "gencfd_cloudshock3d": {
+  "type": "grid3d",
+  "field": "rho",
+  "field_label": "density \u03c1",
+  "n_fields": 5,
+  "item": 371,
+  "n_points": 262144,
+  "err_tokens": 0.36818190128693945,
+  "err_opt": 0.27642317515758547,
+  "item_err_tokens": 1.4762137796603227,
+  "item_err_opt": 1.0840069192291497,
+  "slice": 25,
+  "err_log": true,
+  "range": [
+   3.6348125457763674,
+   26.867692470550544
+  ],
+  "err_range": [
+   0.0012364129209518444,
+   1.2364129209518444
+  ],
+  "dataset": "gencfd_cloudshock3d",
+  "name": "Cloud\u2013shock",
+  "heldout": false,
+  "group": "grid3d"
+ },
+ "well_tgc64": {
+  "type": "grid3d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 6,
+  "item": 278,
+  "n_points": 262144,
+  "err_tokens": 1.876536755620965,
+  "err_opt": 1.5820539147710058,
+  "item_err_tokens": 1.5467193322556758,
+  "item_err_opt": 1.2689826077247306,
+  "slice": 61,
+  "err_log": false,
+  "range": [
+   0.024813734460622072,
+   0.9391633301973354
+  ],
+  "err_range": [
+   0.0,
+   0.03539313882589347
+  ],
+  "dataset": "well_tgc64",
+  "name": "The Well, gravity cooling",
+  "heldout": false,
+  "group": "grid3d"
+ },
+ "well_mhd64": {
+  "type": "grid3d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 7,
+  "item": 51,
+  "n_points": 262144,
+  "err_tokens": 0.8974641274754739,
+  "err_opt": 0.7464561146200371,
+  "item_err_tokens": 5.2712411856064785,
+  "item_err_opt": 4.32165278134758,
+  "slice": 11,
+  "err_log": false,
+  "range": [
+   0.6833183616399765,
+   1.3065539538860325
+  ],
+  "err_range": [
+   0.0,
+   0.03302534222602845
+  ],
+  "dataset": "well_mhd64",
+  "name": "The Well MHD",
+  "heldout": true,
+  "group": "grid3d"
+ },
+ "awa2d_csin": {
+  "type": "mesh2d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 1,
+  "item": 2601,
+  "n_points": 16431,
+  "err_tokens": 5.05056584736076,
+  "err_opt": 3.9521605594992977,
+  "item_err_tokens": 5.05056584736076,
+  "item_err_opt": 3.9521605594992977,
+  "err_log": false,
+  "range": [
+   -0.022689268924295902,
+   0.026006543077528484
+  ],
+  "err_range": [
+   0.0,
+   0.0026633770094485936
+  ],
+  "dataset": "awa2d_csin",
+  "name": "Acoustic, disk",
+  "heldout": false,
+  "group": "mesh2d"
+ },
+ "olbc_sqh_linear": {
+  "type": "mesh2d",
+  "field": "u_x",
+  "field_label": "velocity u\u2093",
+  "n_fields": 5,
+  "item": 264,
+  "n_points": 15074,
+  "err_tokens": 0.36902948559274484,
+  "err_opt": 0.2289588694774054,
+  "item_err_tokens": 0.8369733816663087,
+  "item_err_opt": 0.4984472825199622,
+  "err_log": false,
+  "range": [
+   -0.00033296127163339405,
+   0.0008614473842317239
+  ],
+  "err_range": [
+   0.0,
+   3.7020133459009143e-06
+  ],
+  "dataset": "olbc_sqh_linear",
+  "name": "Elasticity, linear",
+  "heldout": false,
+  "group": "mesh2d"
+ },
+ "olbc_sqh_rubber": {
+  "type": "mesh2d",
+  "field": "u_x",
+  "field_label": "velocity u\u2093",
+  "n_fields": 5,
+  "item": 132,
+  "n_points": 15074,
+  "err_tokens": 0.2909735204343115,
+  "err_opt": 0.19352544094206775,
+  "item_err_tokens": 3.7794842322771585,
+  "item_err_opt": 1.187378401934841,
+  "err_log": false,
+  "range": [
+   -0.28063125848770143,
+   0.02474047152325511
+  ],
+  "err_range": [
+   0.0,
+   0.0009453219629358488
+  ],
+  "dataset": "olbc_sqh_rubber",
+  "name": "Elasticity, rubber",
+  "heldout": false,
+  "group": "mesh2d"
+ },
+ "airfrans": {
+  "type": "mesh2d",
+  "field": "u_x",
+  "field_label": "velocity u\u2093",
+  "n_fields": 4,
+  "item": 103,
+  "n_points": 180836,
+  "err_tokens": 0.48618493741701957,
+  "err_opt": 0.16533493872011773,
+  "item_err_tokens": 1.2025046846907448,
+  "item_err_opt": 0.6664557803016028,
+  "err_log": true,
+  "range": [
+   -1.4571959376335144,
+   78.03502227783203
+  ],
+  "err_range": [
+   0.00376129150390625,
+   3.3263093799353003
+  ],
+  "dataset": "airfrans",
+  "name": "AirfRANS",
+  "heldout": false,
+  "group": "mesh2d"
+ },
+ "hea2d_lsin": {
+  "type": "mesh2d",
+  "field": "u",
+  "field_label": "u",
+  "n_fields": 1,
+  "item": 2601,
+  "n_points": 14047,
+  "err_tokens": 0.5197255893187636,
+  "err_opt": 0.3269942068182804,
+  "item_err_tokens": 0.5197255893187636,
+  "item_err_opt": 0.3269942068182804,
+  "err_log": false,
+  "range": [
+   -0.06539727568626404,
+   0.010425218250602481
+  ],
+  "err_range": [
+   0.0,
+   0.00031765287276357384
+  ],
+  "dataset": "hea2d_lsin",
+  "name": "Heat, L-domain",
+  "heldout": true,
+  "group": "mesh2d"
+ },
+ "nasa_crm": {
+  "type": "surface3d",
+  "field": "PressureCoefficient",
+  "field_label": "PressureCoefficient",
+  "n_fields": 4,
+  "item": 23,
+  "n_points": 454404,
+  "err_tokens": 4.528597721607135,
+  "err_opt": 2.820680231504299,
+  "item_err_tokens": 5.0364571742170545,
+  "item_err_opt": 2.6483917634291476,
+  "err_log": true,
+  "range": [
+   -0.599661357998848,
+   0.5673376071453095
+  ],
+  "err_range": [
+   0.0001590696726366876,
+   0.15906967263668761
+  ],
+  "dataset": "nasa_crm",
+  "name": "NASA CRM",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "drivaernet": {
+  "type": "surface3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 79,
+  "n_points": 402709,
+  "err_tokens": 2.3811226270509755,
+  "err_opt": 1.3639732533565794,
+  "item_err_tokens": 4.447457576866603,
+  "item_err_opt": 2.5316633320548183,
+  "err_log": true,
+  "range": [
+   -499.4739685058594,
+   380.5189965820306
+  ],
+  "err_range": [
+   0.04686023463726057,
+   46.86023463726057
+  ],
+  "dataset": "drivaernet",
+  "name": "DrivAerNet++",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "superwing": {
+  "type": "surface3d",
+  "field": "Cp",
+  "field_label": "Cp",
+  "n_fields": 3,
+  "item": 516,
+  "n_points": 32768,
+  "err_tokens": 4.099608074370761,
+  "err_opt": 1.3326139334934095,
+  "item_err_tokens": 4.755722245572915,
+  "item_err_opt": 1.6276444599320152,
+  "err_log": true,
+  "range": [
+   -0.83394660115242,
+   0.6569560521841049
+  ],
+  "err_range": [
+   0.000151902437210083,
+   0.11970224073156684
+  ],
+  "dataset": "superwing",
+  "name": "SuperWing",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "emmi_wing_surf": {
+  "type": "surface3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 53,
+  "n_points": 227895,
+  "err_tokens": 0.05710723008065956,
+  "err_opt": 0.037597286746334155,
+  "item_err_tokens": 1.133343260103573,
+  "item_err_opt": 0.8088904055288557,
+  "err_log": true,
+  "range": [
+   78932.61796875,
+   120964.04296874999
+  ],
+  "err_range": [
+   1.2109375,
+   840.9257421874995
+  ],
+  "dataset": "emmi_wing_surf",
+  "name": "Emmi-Wing surface",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "hiliftaeroml_surf": {
+  "type": "surface3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 53,
+  "n_points": 262144,
+  "err_tokens": 0.038690044647940056,
+  "err_opt": 0.018179410522155073,
+  "item_err_tokens": 7.346842971015664,
+  "item_err_opt": 4.666465090620517,
+  "err_log": true,
+  "range": [
+   96386.837265625,
+   103372.58640625
+  ],
+  "err_range": [
+   0.6796875,
+   474.8379687500001
+  ],
+  "dataset": "hiliftaeroml_surf",
+  "name": "HiLiftAeroML surface",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "shift_crash": {
+  "type": "surface3d",
+  "field": "u_x",
+  "field_label": "velocity u\u2093",
+  "n_fields": 6,
+  "item": 85,
+  "n_points": 376593,
+  "err_tokens": 0.4039820730104435,
+  "err_opt": 0.205767842366671,
+  "item_err_tokens": 14.554821998065039,
+  "item_err_opt": 10.20518438341093,
+  "err_log": true,
+  "range": [
+   116.20911895751954,
+   831.5013623046877
+  ],
+  "err_range": [
+   0.045449673461912796,
+   45.449673461912795
+  ],
+  "dataset": "shift_crash",
+  "name": "SHIFT crash",
+  "heldout": false,
+  "group": "surface3d"
+ },
+ "shift_pump": {
+  "type": "surface3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 159,
+  "n_points": 318190,
+  "err_tokens": 0.4468450362424616,
+  "err_opt": 0.23662315485979693,
+  "item_err_tokens": 8.637303354101817,
+  "item_err_opt": 4.437359751239205,
+  "err_log": false,
+  "range": [
+   42564.2468359375,
+   936646.0687499999
+  ],
+  "err_range": [
+   0.0,
+   11864.66843749999
+  ],
+  "dataset": "shift_pump",
+  "name": "SHIFT pump",
+  "heldout": true,
+  "group": "surface3d"
+ },
+ "drivaerml_surf": {
+  "type": "surface3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 26,
+  "n_points": 262144,
+  "err_tokens": 4.90773455286401,
+  "err_opt": 2.7338558320984188,
+  "item_err_tokens": 13.21319226155596,
+  "item_err_opt": 7.18331948125833,
+  "err_log": true,
+  "range": [
+   -1032.2489367675782,
+   554.257260131836
+  ],
+  "err_range": [
+   0.20038427686691287,
+   200.38427686691287
+  ],
+  "dataset": "drivaerml_surf",
+  "name": "DrivAerML surface",
+  "heldout": true,
+  "group": "surface3d"
+ },
+ "emmi_wing_vol": {
+  "type": "volume3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 5,
+  "item": 53,
+  "n_points": 262144,
+  "err_tokens": 0.0660327948442087,
+  "err_opt": 0.03579511204920685,
+  "item_err_tokens": 1.5821557274803237,
+  "item_err_opt": 0.8728668797420995,
+  "slab_axis": "y",
+  "err_log": true,
+  "range": [
+   80383.02890625,
+   121756.8021875
+  ],
+  "err_range": [
+   1.551562500000001,
+   729.0801562500004
+  ],
+  "dataset": "emmi_wing_vol",
+  "name": "Emmi-Wing volume",
+  "heldout": false,
+  "group": "volume3d"
+ },
+ "hiliftaeroml_vol": {
+  "type": "volume3d",
+  "field": "density",
+  "field_label": "density \u03c1",
+  "n_fields": 6,
+  "item": 53,
+  "n_points": 262144,
+  "err_tokens": 0.06564463350125403,
+  "err_opt": 0.028474258535929567,
+  "item_err_tokens": 3.621519754920655,
+  "item_err_opt": 1.9100719956383807,
+  "slab_axis": "y",
+  "err_log": false,
+  "range": [
+   1.1774420368671417,
+   1.24278835773468
+  ],
+  "err_range": [
+   0.0,
+   0.005580669641494661
+  ],
+  "dataset": "hiliftaeroml_vol",
+  "name": "HiLiftAeroML volume",
+  "heldout": false,
+  "group": "volume3d"
+ },
+ "drivaerml_vol": {
+  "type": "volume3d",
+  "field": "pressure",
+  "field_label": "pressure p",
+  "n_fields": 4,
+  "item": 26,
+  "n_points": 262144,
+  "err_tokens": 3.544734381445953,
+  "err_opt": 1.913775219789713,
+  "item_err_tokens": 10.044094570324974,
+  "item_err_opt": 5.721139397564242,
+  "slab_axis": "y",
+  "err_log": true,
+  "range": [
+   -499.5709341430664,
+   733.6894647216797
+  ],
+  "err_range": [
+   0.118107953186035,
+   118.10795318603499
+  ],
+  "dataset": "drivaerml_vol",
+  "name": "DrivAerML volume",
+  "heldout": true,
+  "group": "volume3d"
+ },
+ "geo_thingi10k": {
+  "type": "geometry",
+  "item": 222,
+  "n_points": 43972,
+  "acc_tokens": 0.021597359125681455,
+  "acc_opt": 0.014714906021924228,
+  "missed_tokens": 0.003183844264531975,
+  "missed_opt": 0.0027744928590921493,
+  "bits_tokens": 2.1702219594287273,
+  "leaves": 3659,
+  "err_range": [
+   0.0,
+   0.5
+  ],
+  "dataset": "thingi10k",
+  "name": "Thingi10K",
+  "heldout": false,
+  "group": "geometry"
+ },
+ "geo_superwing": {
+  "type": "geometry",
+  "item": 533,
+  "n_points": 32768,
+  "acc_tokens": 0.023815933030160313,
+  "acc_opt": 0.016192239002535438,
+  "missed_tokens": 0.017059326171875,
+  "missed_opt": 0.0167236328125,
+  "bits_tokens": 2.16656494140625,
+  "leaves": 2684,
+  "err_range": [
+   0.0,
+   0.5
+  ],
+  "dataset": "superwing",
+  "name": "SuperWing",
+  "heldout": false,
+  "group": "geometry"
+ },
+ "geo_drivaernet": {
+  "type": "geometry",
+  "item": 85,
+  "n_points": 452350,
+  "acc_tokens": 0.04923007806417028,
+  "acc_opt": 0.03907924146658718,
+  "missed_tokens": 0.005292362108986404,
+  "missed_opt": 0.004063225378578534,
+  "bits_tokens": 1.7323377915331049,
+  "leaves": 29609,
+  "err_range": [
+   0.0,
+   0.5
+  ],
+  "dataset": "drivaernet",
+  "name": "DrivAerNet++",
+  "heldout": false,
+  "group": "geometry"
+ },
+ "geo_nasa_crm": {
+  "type": "geometry",
+  "item": 25,
+  "n_points": 454404,
+  "acc_tokens": 0.12780235905197737,
+  "acc_opt": 0.06869739966505096,
+  "missed_tokens": 0.03216961118300015,
+  "missed_opt": 0.028331616799147894,
+  "bits_tokens": 2.310241547169479,
+  "leaves": 38455,
+  "err_range": [
+   0.0,
+   0.5
+  ],
+  "dataset": "nasa_crm",
+  "name": "NASA CRM",
+  "heldout": true,
+  "group": "geometry"
+ }
+}

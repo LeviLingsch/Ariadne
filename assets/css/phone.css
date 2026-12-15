@@ -1,0 +1,62 @@
+/* Tablets and phones: the same page in one column, with a 16px gutter at phone width and no horizontal scroll. */
+
+@media (max-width: 1100px) {
+  .nav { display: none; }
+  .stats.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 960px) {
+  .hero { min-height: 0; padding-top: calc(var(--bar-h) + 26px); }
+  .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+  .hero-visual { max-width: 560px; }
+  .stage { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .viewer { grid-template-columns: minmax(0, 1fr); }
+  .geo-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .geo-step:nth-child(2)::after { display: none; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .credits { columns: 1; }
+  .top-link span { display: none; }
+  .top-link { width: 38px; padding: 0; }
+}
+
+@media (max-width: 760px) {
+  .stage-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid.two, .grid.three { grid-template-columns: minmax(0, 1fr); }
+  .stats.lead-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  .container { width: calc(100% - 32px); }
+  .topbar { padding: 0 16px; gap: 12px; }
+  .brand { font-size: 1.1rem; }
+  .brand-mark { width: 34px; height: 34px; }
+  .topbar-end { gap: 6px; }
+  .section { padding: 46px 0; }
+  .hero h1 { font-size: clamp(1.9rem, 8.4vw, 2.4rem); }
+  .affils span { white-space: normal; }
+  .logos { gap: 14px 22px; }
+  .logos .logo-ai { height: 38px; }
+  .logos .logo-cmg { height: 28px; }
+  .tldr { font-size: 0.95rem; }
+  .btn { padding: 10px 16px; font-size: 0.92rem; }
+  .stats.four, .grid.four { grid-template-columns: minmax(0, 1fr); }
+  .stat { padding: 20px; }
+  .stage { padding: 16px; }
+  .stage-tab { padding: 10px; }
+  .stage-tab .sub { display: none; }
+  .stage-figs { gap: 8px; }
+  .kv .v { font-size: 1.15rem; }
+  .viewer-info, .compare-card { padding: 14px; border-radius: 18px; }
+  .geo-flow { gap: 10px; }
+  .geo-step::after { display: none; }
+  .bits-row { grid-template-columns: 84px 1fr 70px; gap: 8px; font-size: 0.8rem; }
+  .copy-wrap .btn.copy { top: 8px; right: 8px; }
+  pre.bib { font-size: 0.74rem; padding: 46px 14px 16px; }
+  .token-bits .bit { height: 24px; font-size: 0.66rem; border-radius: 4px; }
+  .token-bits .row { gap: 2px; }
+  .segmented { flex-wrap: wrap; max-width: 100%; }
+  .viewer-controls .segmented { overflow-x: visible; }
+  .chart-head .chip { margin-left: 0; }
+}
