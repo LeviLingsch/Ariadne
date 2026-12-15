@@ -2,7 +2,7 @@
 
 Levi Lingsch, Sepehr Mousavi, Laura De Lorenzis, Siddhartha Mishra (ETH Zurich)
 
-Paper: arXiv link coming soon · Code and trained weights for the paper.
+Paper: [arXiv:2612.19893](https://arxiv.org/abs/2612.19893) · Code and trained weights for the paper.
 
 One discrete tokenizer for physical fields on 2D and 3D grids, meshes, surfaces and volume point clouds, and for the
 geometry of bodies as a signed distance, with one set of weights. A sample is cut into patches (fixed blocks on grids,
@@ -80,7 +80,7 @@ keeps its own licence; `ariadne/joint/registry.yaml` names the sources.
 @article{lingsch2026ariadne,
   title   = {Ariadne: Discrete Tokenization for the Physical Sciences on Arbitrary Domains},
   author  = {Lingsch, Levi and Mousavi, Sepehr and De Lorenzis, Laura and Mishra, Siddhartha},
-  journal = {arXiv preprint},
+  journal = {arXiv preprint arXiv:2612.19893},
   year    = {2026}
 }
 ```
